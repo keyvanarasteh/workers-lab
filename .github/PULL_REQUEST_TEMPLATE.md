@@ -11,6 +11,10 @@ workers-lab PR template.
 - **Course:** <!-- BGT207 / MYO062 / Engine -->
 - **PR kind:** <!-- Reservation / Bot submission / Engine or docs fix -->
 
+## Vision & why it is useful
+
+<!-- First priority for grading: explain your product vision, who it helps, and what multi-feature workflow it delivers (trivial 10–100 LOC single-command wrappers are not accepted). -->
+
 ## How it works
 
 <!-- Required for grading: explain your architecture, Workers module, tgcloud twin, and security controls in your own words. -->

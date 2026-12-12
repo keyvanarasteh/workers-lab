@@ -33,7 +33,7 @@ test('hub catalog lists every task and applies reservations from master', async 
   const { live, items } = await withFetch(github, () => loadCatalog({ CACHE: fakeKv() }));
   assert.equal(live, true);
   assert.equal(items.length, TASKS.length);
-  assert.equal(items.length, 51);
+  assert.ok(items.length >= 20);
   assert.deepEqual([items.find((i) => i.id === 'WRK-01')?.status, items.find((i) => i.id === 'WRK-01')?.github], ['reserved', 'octocat']);
   assert.equal(items.find((i) => i.id === 'WRK-02')?.status, 'available');
 });
@@ -52,7 +52,7 @@ test('hub catalog still answers when the KV write quota is used up', async () =>
   assert.equal(items.find((i) => i.id === 'WRK-01')?.status, 'reserved');
 });
 
-test('/tasks sends all 51 ids and /status finds the reservation', async () => {
+test('/tasks sends all ids and /status finds the reservation', async () => {
   const bot = createBot([basics, hubModule, hubRceWatch]);
   const { core, api } = fakeCore({ CACHE: fakeKv() });
   await withFetch(github, async () => {

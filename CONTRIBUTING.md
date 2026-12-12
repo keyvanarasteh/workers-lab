@@ -23,10 +23,9 @@ npm install
 npm run check
 ```
 
-## Step 2: Reserve a task
+## Step 2: Propose your vision (Priority #1) or reserve a task
 
-Pick an id in [tasks/TASKS.md](tasks/TASKS.md) that is still available and claim it with one file, exactly like
-os-lab: see [reservations/README.md](reservations/README.md). Open a PR titled `reserve: WRK-xx`.
+Your **first priority** is proposing your own original, genuinely useful product vision via the **💡 Vision & Own Idea Proposal** issue template (`WRK-30` / `WPT-20`). Alternatively, pick a multi-feature seed in [tasks/TASKS.md](tasks/TASKS.md) that is still available and claim it with one file (`reservations/<ID>.json`), opening a PR titled `reserve: WRK-xx`. Trivial 10–100 line single-command bots are not accepted; every PR must deliver a cohesive, tested, multi-feature system.
 
 ## Step 3: Create your bot
 
@@ -56,13 +55,15 @@ By contributing you agree that your contribution is licensed under the [Apache L
 
 ## BGT207 ve MYO062 Final Projesi (Türkçe Yönerge)
 
-Bu depo hem açık kaynak topluluk katkılarına hem de İstinye Üniversitesi **BGT207 Firewall Solutions** (`WRK-01`–`WRK-30`) ve **MYO062 İleri Sızma Testi** (`WPT-01`–`WPT-20`) derslerinin final projelerine açıktır.
+Bu depo hem açık kaynak topluluk katkılarına hem de İstinye Üniversitesi **BGT207 Firewall Solutions** (`WRK-01`–`WRK-14`, `WRK-30`) ve **MYO062 İleri Sızma Testi** (`WPT-01`–`WPT-09`, `WPT-20`) derslerinin final projelerine açıktır. Her iki derste de final ağırlığı **20 puan Cloudflare Workers + 20 puan Telegram Serverless = 40 puan** olup, güçlü vizyon ve kaliteli PR'lar için **+10 ek bonus puan** verilir.
+
+> **Birinci Öncelik — Kendi Vizyonunuzu Önerin:** İlk önceliğimiz, öğrencilerin kendi özgün ürün vizyonlarını önermesidir! Önce **"💡 Vision & Own Idea Proposal"** issue şablonuyla kendi fikrinizi önerin (`WRK-30` / `WPT-20`) ya da katalogdan birleştirilmiş çok-özellikli bir başlık seçip kendi vizyonunuzla genişletin. **10–100 satırlık basit tek-komutluk botlar kabul edilmez**; gerçek bir problemi çözen, çok özellikli, test edilmiş ve işe yarar sistemler beklenir.
 
 > **Önemli:** İki dersi birden alan öğrenciler iki **farklı** fikir seçip iki ayrı PR açmalıdır (biri `WRK-xx`, diğeri `WPT-xx`). Öğrenci numaranızı hiçbir dosyaya, commit'e veya PR'a **yazmayın** (yalnızca ad + GitHub kullanıcı adı).
 
 ### Adım adım teslim süreci
 
-1. **Görev ayırt (`reserve:` PR):** [tasks/TASKS.md](tasks/TASKS.md) listesinden boş bir kimlik seçin (`WRK-00` eğitmen örneğidir, alınamaz; `WRK-30` ve `WPT-20` için önce "Own Idea" issue'su açılıp onay alınmalıdır). Yalnızca `reservations/<ID>.json` dosyasını ekleyen `reserve: <ID>` başlıklı bir PR açın.
+1. **Vizyon öner & Görev ayırt (`reserve:` PR):** Öncelikli olarak kendi vizyonunuz için "Vision & Own Idea Proposal" issue'su açıp onay alın (`WRK-30` / `WPT-20`), veya [tasks/TASKS.md](tasks/TASKS.md) listesinden boş bir kimlik seçin (`WRK-00` eğitmen örneğidir, alınamaz). Yalnızca `reservations/<ID>.json` dosyasını ekleyen `reserve: <ID>` başlıklı bir PR açın.
 2. **İskeleti oluştur:** `npm run new-bot -- <slug> --id <ID> --course <BGT207|MYO062> --github <kullanici>` komutu hem `bots/<slug>/workers/` hem de `bots/<slug>/tgcloud/` klasörlerini üretir.
 3. **Bölüm 1 — Cloudflare Workers (20 puan):** Botunuzu `@workers-lab/engine` modülü olarak geliştirin. En az **3 sunucusuz özelliği** anlamlı bir amaçla kullanın (KV, D1, R2, Queues, Cron, Inline Keyboard/Callback, Mini App Endpoint, Workers AI, Cloudflare Access / Tunnel, Durable Objects).
 4. **Bölüm 2 — Telegram Serverless `tgcloud` (20 puan):** Aynı fikri `bots/<slug>/tgcloud/` altında geliştirin (`handlers/`, `tasks/` içinde queue veya schedule, `schema.js` tablosu ya da endpoint + Mini App). `/privacy` ve `/forget` komutları zorunludur. İki platform aynı bot token'ını **paylaşamaz** — BotFather'dan iki ayrı test/proje botu oluşturun.

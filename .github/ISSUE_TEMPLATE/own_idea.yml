@@ -1,6 +1,6 @@
-name: 💡 Own Idea Proposal (WRK-30 / WPT-20)
-description: Propose your own bot idea before opening a reservation PR
-title: "[Idea]: "
+name: 💡 Vision & Own Idea Proposal (Priority Track — WRK-30 / WPT-20)
+description: TOP PRIORITY — Propose your own original, genuinely useful bot vision before opening a reservation PR
+title: "[Vision]: "
 labels: ["proposal", "triage"]
 body:
   - type: dropdown
@@ -16,21 +16,28 @@ body:
     id: slug
     attributes:
       label: Proposed bot slug
-      placeholder: "e.g. cert-alert (lowercase, hyphens)"
+      placeholder: "e.g. posture-sentinel (lowercase, hyphens)"
+    validations:
+      required: true
+  - type: textarea
+    id: vision
+    attributes:
+      label: Product vision & why it is useful
+      description: Who needs this bot, what real problem does it solve, and why is it a genuine multi-feature system (not a 10-100 line toy)?
     validations:
       required: true
   - type: textarea
     id: problem
     attributes:
-      label: Problem & commands
-      description: What problem does the bot solve, and what commands/callbacks will it expose?
+      label: Workflows, commands & Mini App / callbacks
+      description: List the commands, inline buttons, scheduled jobs, or Mini App flows it will expose end-to-end.
     validations:
       required: true
   - type: textarea
     id: features
     attributes:
-      label: Serverless features
-      description: Which ≥ 3 Cloudflare Workers features (D1, KV, Queues, cron, Mini App, Access, AI) and ≥ 2 tgcloud features will you use, and why?
+      label: Serverless features (both platforms)
+      description: Which ≥ 3 Cloudflare Workers features (D1, KV, R2, Queues, Cron, Mini App, Access, AI) and ≥ 2 tgcloud features will you use, and why?
     validations:
       required: true
   - type: textarea
