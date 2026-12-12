@@ -1,0 +1,109 @@
+# 10 — Cloudflare Free Plan Limits
+
+> **Türkçe özet:** Botlarınız ücretsiz Cloudflare planında çalışır. En sık takılacağınız sınırlar: istek
+> başına **10 ms CPU**, günde **1.000 KV yazma**, istek başına **50 dış çağrı (subrequest)**, hesap başına
+> **5 cron tetikleyici**. Günlük kotalar 00:00 UTC'de (TSİ 03:00) sıfırlanır; kota dolunca işlem **hata verir**.
+
+Checked against Cloudflare's documentation on **12.12.2026**. Limits change: follow the source links before
+relying on a number. "Daily" resets at 00:00 UTC. Quotas are **per account**, shared by every Worker in it.
+
+## Workers
+[limits](https://developers.cloudflare.com/workers/platform/limits/) · [pricing](https://developers.cloudflare.com/workers/platform/pricing/)
+
+| What | Free |
+|:--|:--|
+| Requests | 100,000 / day, then error 1027 |
+| CPU time per HTTP request and per cron run | **10 ms** (waiting on the network does not count) |
+| Memory | 128 MB |
+| Subrequests per invocation | 50 external; 1,000 to Cloudflare services |
+| Simultaneous connections waiting for headers | 6 |
+| Workers per account | 100 |
+| **Cron Triggers per account** | **5** |
+| Variables and secrets per Worker | 64, 5 KB each |
+| Worker size / startup time | 64 MiB / 1 s |
+| Request body (set by the zone's Free plan) | 100 MB |
+| URL / request headers | 16 KB / 128 KB |
+| `waitUntil()` after the response | 30 s |
+| Cron and queue consumer wall time | 15 min |
+
+## Static Assets
+[billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
+
+- Asset requests are free and unlimited, **unless** `run_worker_first` sends them through the Worker.
+- 20,000 files per version, 25 MiB per file.
+
+## KV
+[limits](https://developers.cloudflare.com/kv/platform/limits/) · [pricing](https://developers.cloudflare.com/kv/platform/pricing/)
+
+| What | Free |
+|:--|:--|
+| Reads | 100,000 / day (a miss counts) |
+| **Writes** | **1,000 / day** |
+| Deletes, list requests | 1,000 / day each |
+| Writes to one key | 1 / second |
+| Storage | 1 GB |
+| Namespaces | 1,000 |
+| Key / value size | 512 B / 25 MiB |
+
+## D1
+[limits](https://developers.cloudflare.com/d1/platform/limits/) · [pricing](https://developers.cloudflare.com/d1/platform/pricing/)
+
+| What | Free |
+|:--|:--|
+| Rows read / written | 5,000,000 / day · 100,000 / day (index writes count) |
+| Databases | 10, at most 500 MB each, 5 GB in total |
+| **Queries per invocation** | **50** (one `db.batch()` counts as one) |
+| Row or value size / bound parameters / statement | 2 MB / 100 / 100 KB |
+| Time Travel (restore) | 7 days |
+
+## Queues
+[pricing](https://developers.cloudflare.com/queues/platform/pricing/) · [limits](https://developers.cloudflare.com/queues/platform/limits/)
+
+| What | Free |
+|:--|:--|
+| **Operations** | **10,000 / day** (one message ≈ 3: write, read, delete) |
+| Message retention | 24 hours |
+| Message size / consumer batch | 128 KB / 100 messages |
+| Queues per account | 10,000 |
+
+## Logs (Workers Logs, `observability`)
+[pricing](https://developers.cloudflare.com/observability/pricing/), in force since 1 December 2026
+
+- 0.5 GB ingested per day, kept 7 days. After the daily limit, new logs are dropped.
+- Nothing is stored unless `observability.enabled` is set.
+
+## Zero Trust / Access
+[plans](https://www.cloudflare.com/plans/sase-zero-trust/) · [account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/) · [seats](https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/seat-management/)
+
+| What | Free |
+|:--|:--|
+| **Users (seats)** | **50**. Each person who signs in uses a seat until removed or expired; service tokens do not |
+| Access logs | 24 hours |
+| Access applications / service tokens | 500 / 50 |
+
+## DNS, domains, certificates
+[records](https://developers.cloudflare.com/dns/manage-dns-records/) · [custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) · [Universal SSL](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/)
+
+- 200 DNS records per zone (1,000 for zones created before 1 September 2024).
+- A custom domain creates its DNS record and certificate. It cannot sit on an existing CNAME.
+- Universal SSL covers the apex and one level of subdomain.
+
+## Only if your idea uses them
+
+| Product | Free | Source |
+|:--|:--|:--|
+| Durable Objects (SQLite only) | 100,000 requests and 13,000 GB-s / day; 5 M rows read, 100,000 written / day; 5 GB | [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| Workers AI | 10,000 Neurons / day | [pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
+| R2 (Standard) | 10 GB-month; 1 M class A and 10 M class B operations / month; no egress fee | [pricing](https://developers.cloudflare.com/r2/pricing/) |
+
+## Where this repository meets these limits
+
+| Limit | Where | What happens | What to do |
+|:--|:--|:--|:--|
+| KV 1,000 writes/day | The webhook stores every `update_id` | About 1,000 Telegram updates a day; after that de-duplication stops working | Fine for a student bot. For a busy bot, move de-duplication to D1 |
+| 5 cron triggers/account | Each bot's `triggers.crons` | Deploy is rejected with error 10072 | Use one expression and dispatch by hour, as the hub does |
+| 10 ms CPU | `rce-watch` parses CISA's KEV feed (about 1.9 MB) | About 3 ms on a laptop; **not yet measured on Cloudflare** | After a cron run, check the logs for "exceeded CPU" |
+| 50 subrequests | `rce-watch` `sendAlert` sends to every subscriber in one run | Fails beyond roughly 45 chats | Send in batches that re-enqueue, as `broadcast` does (25) |
+| 100,000 requests/day | `run_worker_first: true` in the bot templates | Every Mini App file counts as a request | Keep it only if the Worker must see each file |
+| Logs | `lab/hub/workers` has no `observability` block | The hub's errors are not stored | Enable it |
+| 50 Access users | PIN sign-in for the school domain | Student 51 cannot sign in; BGT207 and MYO062 together may pass 50 | Turn on seat expiration, or keep students on Telegram sign-in |

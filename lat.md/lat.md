@@ -12,4 +12,5 @@ This graph records how the engine, security model and course workflow fit togeth
 - [[courses]] — BGT207 and MYO062 task catalogs, rules and 20 + 20 rubric
 - [[contributing]] — reservation flow, PR rules, proof video and acceptance gate
 - [[lab-hub]] — the lab's own hub bot, Telegram group, domain and Mini App
+- [[limits]] — Cloudflare free plan quotas and where this repository meets them
 - [[tooling]] — typecheck, test runner, schemas, secret scan and CI checks

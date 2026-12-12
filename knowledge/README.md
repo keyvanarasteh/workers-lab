@@ -14,3 +14,4 @@ Guides covering serverless security, Zero Trust, `workers-engine`, `tgcloud`, de
 | 07 | Deploy, Setup & Proof Video | [07-deploy.md](07-deploy.md) |
 | 08 | Troubleshooting | [08-troubleshooting.md](08-troubleshooting.md) |
 | 09 | Pentest Scope Rules (`MYO062`) | [09-pentest-scope.md](09-pentest-scope.md) |
+| 10 | Cloudflare Free Plan Limits | [10-cloudflare-free-limits.md](10-cloudflare-free-limits.md) |
