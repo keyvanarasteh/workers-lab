@@ -430,7 +430,7 @@ lab/
 Today: `npm run usage` reads one account from a terminal. Later: an admin panel on the workers-lab deployment.
 
 - [x] **Admin panel:** show the usage report (`scripts/lib/cf-usage.mjs`) with `ok` / `warn` / `critical` / `unknown`, behind Cloudflare Access (`GET /admin`, `GET /admin/usage`).
-- [ ] **Own accounts:** a contributor signs in and adds their Cloudflare account id and a **narrow, read-only** API token to watch their own quotas. Tokens are encrypted at rest (AES-GCM, key in a Worker secret), never shown again, never logged, deletable by the owner, removed by `/forget`.
+- [x] **Own accounts:** a contributor signs in and adds their Cloudflare account id and a **narrow, read-only** API token to watch their own quotas. Tokens are encrypted at rest (AES-GCM, key in a Worker secret), never shown again, never logged, deletable by the owner, removed by `/forget` (`0102_cf_accounts.sql`, `saveCfAccount` / `getCfAccountUsage` / `deleteCfAccount`).
 - [ ] **Optional sharing:** a contributor may offer part of their free quota or resources to workers-lab, to raise what the lab can do. Off by default; a separate token with only the permissions that the shared resource needs; never a full-access or management token.
 - [ ] **Sharing rules:** per contributor: which resources, daily cap or percentage, time window, what it may be used for, pause and revoke at any time, and an audit log of every use. The owner's own use has priority; the lab stops at the cap.
 

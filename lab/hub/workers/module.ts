@@ -14,6 +14,7 @@ import {
   type TaskContext,
 } from '@workers-lab/engine';
 import { expireReservations, loadCatalog, TASKS, type CatalogItem } from './catalog';
+import { deleteOwnCfAccount, getOwnCfUsage, saveOwnCfAccount, type CfAccountEnv } from './cf-accounts';
 import { pollForHub } from './rce';
 import { buildShowcasePost, isDependencyBot, type PullRequestPayload, type ShowcaseMedia } from './showcase';
 
@@ -223,6 +224,18 @@ export const hubModule = defineModule({
   endpoints: {
     hubCatalog: hubCatalogEndpoint,
     hubMyProgress: hubMyProgressEndpoint,
+    saveCfAccount: defineEndpoint('saveCfAccount', async (input: unknown, c: EndpointContext) => {
+      const body = (input ?? {}) as { accountId?: string; token?: string };
+      const env = c.env as CfAccountEnv;
+      return saveOwnCfAccount(env.DB, env.CF_TOKEN_KEY ?? '', c.user.id, String(body.accountId ?? ''), String(body.token ?? ''));
+    }),
+    getCfAccountUsage: defineEndpoint('getCfAccountUsage', async (_input: unknown, c: EndpointContext) => {
+      const env = c.env as CfAccountEnv;
+      return getOwnCfUsage(env.DB, env.CF_TOKEN_KEY ?? '', c.user.id);
+    }),
+    deleteCfAccount: defineEndpoint('deleteCfAccount', async (_input: unknown, c: EndpointContext) => {
+      return deleteOwnCfAccount(c.env.DB, c.user.id);
+    }),
   },
 
   routes: [
@@ -371,5 +384,6 @@ export const hubModule = defineModule({
 
   async forget(db, userId) {
     await db.prepare('DELETE FROM hub_watches WHERE user_id = ?').bind(userId).run();
+    await db.prepare('DELETE FROM hub_cf_accounts WHERE user_id = ?').bind(userId).run();
   },
 });
