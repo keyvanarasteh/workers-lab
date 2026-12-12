@@ -173,7 +173,7 @@ if (existsSync(botsDir)) {
 
 // 2. Validate reservations/<ID>.json
 const resDir = join(root, 'reservations');
-// open tracks take one file per student: <ID>-<github>.json
+// open tracks take one file per student: <ID>-<github>.json (the first holders keep <ID>.json)
 const openIds = new Set(loadJson(join(root, 'tasks', 'tasks.json')).tasks.filter((t) => t.open).map((t) => t.id));
 if (existsSync(resDir)) {
   const activeByAuthorTrack = new Map();
@@ -198,9 +198,9 @@ if (existsSync(resDir)) {
     reservationCount += 1;
     validateSchema(data, reservationSchema, rel, errors);
 
-    const expected = openIds.has(data.id) ? `${data.id}-${data.github}` : data.id;
-    if (data.id && expected !== stem) {
-      errors.push(`${rel}: the file must be named reservations/${expected}.json`);
+    const names = openIds.has(data.id) ? [`${data.id}-${data.github}`, data.id] : [data.id];
+    if (data.id && !names.includes(stem)) {
+      errors.push(`${rel}: the file must be named reservations/${names[0]}.json`);
     }
     if (data.id === 'WRK-00') {
       errors.push(`${rel}: WRK-00 is reserved for the instructor example and cannot be claimed`);

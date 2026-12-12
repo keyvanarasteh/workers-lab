@@ -40,7 +40,7 @@ test('hub catalog lists every task and applies reservations from master', async 
 });
 
 test('an own-idea track stays open and lists everyone who joined', async () => {
-  const names = ['WRK-30-octocat.json', 'WRK-30-hubot.json', 'WRK-30.json'];
+  const names = ['WRK-30.json', 'WRK-30-hubot.json', 'WRK-30-imposter.json'];
   const { items } = await withFetch((url) => {
     if (url.endsWith('/commits/master')) return new Response('abc123');
     if (url.includes('/contents/reservations')) return Response.json(names.map((name, i) => ({ name, sha: String(i), type: 'file' })));
@@ -49,7 +49,7 @@ test('an own-idea track stays open and lists everyone who joined', async () => {
   }, () => loadCatalog({ DB: cacheDb() }));
   const track = items.find((i) => i.id === 'WRK-30')!;
   assert.equal(track.status, 'available');
-  // the file without a username is not accepted on an open track
+  // a file named after somebody else is not accepted
   assert.deepEqual(track.takers?.map((t) => t.github).sort(), ['hubot', 'octocat']);
   assert.deepEqual(itemsOf(items, 'OctoCat').map((i) => [i.id, i.status]), [['WRK-30', 'reserved']]);
 });

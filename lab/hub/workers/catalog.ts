@@ -75,7 +75,8 @@ const STATUSES = ['reserved', 'in-progress', 'pr-open', 'done', 'released'];
 export function parseReservation(name: string, raw: unknown): Reservation | null {
   const r = raw as Partial<Reservation> | null;
   if (!r || typeof r.github !== 'string' || !/^[A-Za-z0-9-]{1,39}$/.test(r.github)) return null;
-  if (name !== (OPEN.has(r.id!) ? `${r.id}-${r.github}.json` : `${r.id}.json`)) return null;
+  // an open track also takes <ID>-<github>.json
+  if (name !== `${r.id}.json` && !(OPEN.has(r.id!) && name === `${r.id}-${r.github}.json`)) return null;
   if (typeof r.status !== 'string' || !STATUSES.includes(r.status)) return null;
   return {
     id: r.id!,
