@@ -32,6 +32,13 @@ What stage 1 delivered: `createWorker` / `createBot` / `defineModule`; the built
 - [x] `rce-watch` Workers alerts go out in batches of 25 with flood-control waits.
 - [x] `catalog.json` is published to the `catalog` branch: a workflow cannot push to protected `master`, and the old PR check would have failed every `reserve:` PR.
 - [x] Engine guard accepts Dependabot changes to workflow and package files.
+- [ ] **Showcase posts with media and details** (`POST /github` in `lab/hub/workers/module.ts`). Today a post is only "PR closed: title, author".
+  - Post to 🎬 Showcase once, when a PR is merged (`action=closed` and `merged`); say "merged", not "closed". Other actions on merged PRs post nothing.
+  - Attach the pictures and videos from the PR description (several as one album). Accept only GitHub-hosted https URLs; YouTube and Drive proof videos stay as links with a preview. If Telegram refuses a file, still send the text.
+  - Add details: PR number and link, a short summary or changelog from the description, changed files and `+`/`-` lines, task id and bot name when present, proof video link.
+  - The description is untrusted text: escape it, cut it to Telegram's limits (1,024 characters for a caption), remove student numbers, and never mention people from it.
+  - Skip or shorten dependency-bot PRs.
+  - Tests for: merged with media, merged without, closed without merge, hostile URL, over-long description.
 - [ ] **Engine update de-duplication:** move it from KV to D1. It costs one KV write per update against 1,000 free writes a day, in every bot built on the engine.
 
 ## 1. What workers-lab is
