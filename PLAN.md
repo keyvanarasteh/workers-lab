@@ -18,7 +18,7 @@
 | P7 Final secret scan | **done** — `scan-secrets` + full `git log -p --all` clean (0 tokens, 0 private refs) | `6bafe3c` |
 | P8 Public repo & branch protection | **done** — `keyvanarasteh/workers-lab` live, About/topics & `master` protection applied | `e02f608` |
 | P9 Lesson site (`teaching/invisibles/`) | **done** — obfuscated Astro build merged via `keyvanarasteh/keyvanarasteh.github.io#5` | `1b49bd3` (pages repo) |
-| P10 Lab infrastructure (`lab/`) | **code ready** — `lab/hub/{workers,tgcloud,app,site}` built & tested (56/56); Workers hub deployed; **remaining:** Access, GitHub webhook, second-bot `tgcloud push` | `f42dc1e` |
+| P10 Lab infrastructure (`lab/`) | **Workers hub live** on `workers.qrofessor.com` with GitHub webhook and browser sign-in code (64/64 tests); **remaining:** Cloudflare Access, BotFather settings, second-bot `tgcloud push` | `f42dc1e`, PRs #4–#6 |
 
 What stage 1 delivered: `createWorker` / `createBot` / `defineModule`; the built-in `basics` module (generated `/help`, new `/privacy` and `/forget`); the optional `reminders` module as the in-engine example of the whole contract; admin routes behind `ADMIN_TOKEN`; PIN sign-in through a verified Access JWT; `allowed_updates` computed from the bot; SSRF guard `isPublicTarget`; merged schema `0001_engine.sql`. History holds no private names (checked with grep over `git log -p`).
 
@@ -250,7 +250,21 @@ Every row is a **module** on the engine.
 - [x] **P10 Lab infrastructure** (section 14): `lab/hub/{workers,tgcloud,app,site}` built and tested on the engine (including `/privacy`, `/m/hub/github`, Mini App catalog, and `tgcloud` twin) with Cloudflare D1/KV/Queue IDs configured; live deploy/setup awaits instructor go.
 - [x] **P9 Lesson site ("Görünmeyen Duvarlar"), obfuscated, on GitHub Pages.** Merged via `keyvanarasteh/keyvanarasteh.github.io#5` (`1b49bd3`) under `/teaching/invisibles/` (TR + EN, client JS obfuscated, HTML comments stripped, no source maps, no private IDs). Honest limit: obfuscation slows copying of the code; the text and images on a public page can still be read and saved.
 - [x] **P10 Workers hub deployed** 12.12.2026 on `workers.qrofessor.com` (D1 migrations, secrets, webhook setup, `inSync`).
-- [ ] **Remaining launch steps:** redeploy the hub after the catalog/status/cron changes (needs one free cron trigger), Cloudflare Access (I4), GitHub webhook (I6), `tgcloud push` `lab/hub/tgcloud` with a second bot token (I5), BotFather launch settings, `os-lab` topics and cross-links, open the group to students.
+  - PR #4: all 51 tasks with live reservation status, `/github` + `/status`, `rce-watch` in the hub, one cron trigger (00, 03, 09, 12 UTC), CI lockfile fix.
+  - PR #5: survives the KV daily write quota, stored logs, free plan limits (`knowledge/10-cloudflare-free-limits.md`).
+  - PR #6: the Mini App loads; Telegram Login Widget and email PIN sign-in in a browser (PIN button appears once Access is set up).
+- [x] **GitHub webhook (I6):** `pull_request`, `check_suite`, `push` → `/m/hub/github`, test delivery 200.
+- [ ] **Cloudflare Access (I4):** application on `/tg/auth/pin` (school domains) and on `/admin` (instructor), seat expiration, then `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` on the Worker.
+- [ ] **BotFather:** Main App and Menu Button `…/tg/app/`, Login Widget URL `https://workers.qrofessor.com` (not OpenID Connect), privacy policy, launch screen, direct link.
+- [ ] **tgcloud twin (I5):** `tgcloud push` with a second bot token; check it for the gaps fixed in the Workers hub.
+- [ ] **Launch:** `os-lab` group topics and the matching link in `os-lab`, open the group, Restrict bot usage OFF.
+
+**Known gaps before or soon after launch**
+- First `rce-watch` cron run not yet checked against the 10 ms CPU limit.
+- `rce-watch` alerts are not batched: they fail beyond roughly 45 subscribed chats.
+- The catalog workflow pushes `catalog.json` to protected `master`; expected to be refused (untested).
+- `workers.qrofessor.com/` serves the Mini App's `index.html` instead of the landing page.
+- `/status` shows the reservation file's status and PR link; it does not query CI.
 
 ### 11.1 Remaining work, in order (detailed)
 
