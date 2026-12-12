@@ -404,7 +404,7 @@ export const hubModule = defineModule({
           const pr = payload.pull_request as PullRequestPayload | undefined;
           const action = typeof payload.action === 'string' ? payload.action : '';
           // merged pull requests are posted once, to the showcase; bot accounts post nothing
-          if (event === 'pull_request' && pr && !isDependencyBot(pr.user) && (!pr.merged || action === 'closed')) {
+          if (event === 'pull_request' && pr && CARD_ACTIONS.has(action) && !isDependencyBot(pr.user) && (!pr.merged || action === 'closed')) {
             const post: GroupPost = {
               chatId: Number(hubEnv.HUB_GROUP_ID),
               threadId: topicIdFor(hubEnv, pr.merged ? 'showcase' : 'prs'),
@@ -425,12 +425,8 @@ export const hubModule = defineModule({
               const title = renderMarkdown(cut(pr.title ?? '(untitled)', 300));
               post.text = `<b>PR ${escapeHtml(action)}${num}</b>: ${title}\nby <code>${escapeHtml(pr.user?.login ?? 'unknown')}</code>`;
             }
-            if (CARD_ACTIONS.has(action)) {
-              const key = `pr:${pr.number ?? 0}:${action}:${pr.updated_at ?? delivery}`;
-              await queuePost(hubEnv as CardEnv, { key, ...prCard(pr, action, new Date()), post }, 240);
-            } else {
-              await hubEnv.TASKS.send({ name: 'sendTopicAlert', input: post, enqueuedAt: Date.now() });
-            }
+            const key = `pr:${pr.number ?? 0}:${action}:${pr.updated_at ?? delivery}`;
+            await queuePost(hubEnv as CardEnv, { key, ...prCard(pr, action, new Date()), post }, 240);
           }
         }
 

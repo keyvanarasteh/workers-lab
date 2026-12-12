@@ -169,6 +169,17 @@ test('showcase: merged PR without media sends text message with Drive proof prev
   assert.equal(msg0.disable_notification, true);
 });
 
+test('showcase: pushes, description edits and labels on an open pull request post nothing', async () => {
+  for (const action of ['synchronize', 'edited', 'labeled']) {
+    const { res, queued } = await sendWebhook(
+      { action, pull_request: { number: 21, title: 'reserve: WRK-04', merged: false, user: { login: 'student4' } } },
+      `del-quiet-${action}`
+    );
+    assert.equal(res.status, 200);
+    assert.equal(queued.length, 0, action);
+  }
+});
+
 test('showcase: closed without merge goes to prs topic, and edited on merged PR posts nothing', async () => {
   const unmerged = await sendWebhook(
     {
