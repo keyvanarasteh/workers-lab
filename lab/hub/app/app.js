@@ -10,17 +10,40 @@ const filterButtons = Array.from(document.querySelectorAll('.filters button'));
 let allItems = [];
 let activeCourse = 'ALL';
 
-async function api(name, payload = {}) {
-  const res = await fetch(`/tg/api/${name}`, {
+// Three ways in, and the server decides who you are every time:
+//   inside Telegram  Authorization: tma <initData>   (Telegram signed this launch)
+//   Login Widget     Authorization: Bearer <token>   (Telegram signed the login; the Worker issued the token)
+//   email PIN        Authorization: Bearer <token>   (Cloudflare Access proved the email; /link proved the account)
+const inTelegram = Boolean(tg?.initData);
+const KEY = 'workers-lab.session';
+const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content || '';
+const $ = (id) => document.getElementById(id);
+
+function authorization() {
+  if (inTelegram) return `tma ${tg.initData}`;
+  const token = sessionStorage.getItem(KEY);
+  return token ? `Bearer ${token}` : '';
+}
+
+async function post(path, payload, headers = {}) {
+  const res = await fetch(path, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(tg?.initData ? { 'x-telegram-init-data': tg.initData } : {}),
-    },
+    headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(`${name}: ${res.status}`);
-  return res.json();
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(body.title || `Request failed (${res.status})`), { status: res.status });
+  return body;
+}
+
+/** The engine wraps an endpoint's answer: { ok, result }. */
+async function api(name, payload = {}) {
+  return (await post(`/tg/api/${name}`, payload, { authorization: authorization() })).result;
+}
+
+function fail(message) {
+  $('error').textContent = message;
+  $('error').hidden = !message;
 }
 
 function renderCatalog() {
@@ -79,15 +102,23 @@ for (const btn of filterButtons) {
 
 searchInput.addEventListener('input', renderCatalog);
 
-(async () => {
+async function load() {
+  fail('');
+  $('login').hidden = true;
+  $('link').hidden = true;
   try {
     const cat = await api('hubCatalog');
     allItems = Array.isArray(cat.items) ? cat.items : [];
     renderCatalog();
     statePill.textContent = cat.live ? 'Ready' : 'Reservations unavailable';
   } catch (err) {
+    if (!inTelegram && err.status === 401) {
+      sessionStorage.removeItem(KEY);
+      return showLogin();
+    }
     statePill.textContent = 'Offline';
     catalogList.textContent = 'Could not load catalog.';
+    return fail(err.message);
   }
 
   try {
@@ -101,7 +132,102 @@ searchInput.addEventListener('input', renderCatalog);
         ? `@${prog.github}: no reservation yet.`
         : `@${prog.github}: reservation data is unavailable right now.`;
     }
-  } catch {
-    progressText.textContent = 'Sign in via Telegram to view your personal progress.';
+    $('logout').hidden = inTelegram;
+  } catch (err) {
+    progressText.textContent = 'Could not load your progress.';
+    fail(err.message);
   }
-})();
+}
+
+function showLogin() {
+  statePill.textContent = 'Signed out';
+  progressText.textContent = 'Sign in to see your progress.';
+  catalogList.textContent = 'Sign in to see the catalog.';
+  $('logout').hidden = true;
+  $('login').hidden = false;
+}
+
+/** telegram-widget.js is loaded only when needed; Telegram.Login.auth opens Telegram's own window. */
+function loadWidget() {
+  if (window.Telegram?.Login) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://telegram.org/js/telegram-widget.js?22';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Could not load Telegram sign-in.'));
+    document.head.append(script);
+  });
+}
+
+async function telegramLogin() {
+  fail('');
+  if (!meta('tg-bot-id')) return fail('Telegram sign-in is not set up.');
+  $('tg-login').disabled = true;
+  try {
+    await loadWidget();
+    const user = await new Promise((resolve) => {
+      window.Telegram.Login.auth({ bot_id: meta('tg-bot-id'), request_access: 'write' }, resolve);
+    });
+    if (!user) return;
+    sessionStorage.setItem(KEY, (await post('/tg/auth/telegram', user)).token);
+    await load();
+  } catch (err) {
+    fail(err.message);
+  } finally {
+    $('tg-login').disabled = false;
+  }
+}
+
+async function linkSubmit(event) {
+  event.preventDefault();
+  fail('');
+  try {
+    // Same origin: the browser sends the Access cookie, so the Worker sees the confirmed email.
+    sessionStorage.setItem(KEY, (await post('/tg/auth/pin/link', { code: $('link-code').value })).token);
+    await load();
+  } catch (err) {
+    fail(err.message);
+  }
+}
+
+async function logout() {
+  const auth = authorization();
+  sessionStorage.removeItem(KEY);
+  if (auth) await post('/tg/auth/logout', {}, { authorization: auth }).catch(() => {});
+  showLogin();
+}
+
+/** Without a Cloudflare Access application the PIN route answers 404: hide the button instead of leaving it dead. */
+async function offerPin() {
+  try {
+    const res = await fetch('/tg/auth/pin', { redirect: 'manual' });
+    $('pin-login').hidden = res.status === 404;
+  } catch {
+    $('pin-login').hidden = true;
+  }
+}
+
+$('tg-login').addEventListener('click', telegramLogin);
+$('link-form').addEventListener('submit', linkSubmit);
+$('logout').addEventListener('click', logout);
+$('open-bot').href = meta('tg-bot') ? `https://t.me/${encodeURIComponent(meta('tg-bot'))}` : '#';
+
+// A PIN sign-in comes back with the token, or with "link first", in the fragment. Read it, then wipe it.
+const fragment = new URLSearchParams(location.hash.slice(1));
+if (fragment.get('token')) sessionStorage.setItem(KEY, fragment.get('token'));
+if (location.hash && !inTelegram) history.replaceState(null, '', location.pathname + location.search);
+
+if (inTelegram) {
+  load();
+} else {
+  offerPin();
+  if (fragment.get('pin') === 'link') {
+    showLogin();
+    $('login').hidden = true;
+    $('link').hidden = false;
+  } else if (authorization()) {
+    load();
+  } else {
+    showLogin();
+  }
+}

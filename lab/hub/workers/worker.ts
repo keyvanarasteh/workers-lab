@@ -21,6 +21,7 @@ const PRIVACY_HTML = `<!doctype html>
   <ul>
     <li>Your Telegram user ID and preferred locale (<code>tr</code>/<code>en</code>) when you interact with the bot.</li>
     <li>Optional GitHub username link if you connect it for progress tracking.</li>
+    <li>If you sign in from a browser: a session (stored as a hash), and for email PIN sign-in the confirmed email address.</li>
     <li>For chats subscribed to security alerts: the chat ID and the chosen CVSS threshold.</li>
   </ul>
   <h2>What is never stored</h2>

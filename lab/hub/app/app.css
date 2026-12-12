@@ -44,3 +44,13 @@ input[type="search"] {
 .muted { color: var(--muted); font-size: 0.85rem; margin: 0; }
 .steps { margin: 0; padding-left: 1.2rem; font-size: 0.85rem; color: var(--muted); display: grid; gap: 0.35rem; }
 code { color: var(--accent); }
+
+[hidden] { display: none !important; }
+.actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.button, .primary {
+  display: inline-block; font: inherit; font-size: 0.9rem; padding: 0.5rem 0.9rem; border-radius: 8px;
+  border: 1px solid var(--border); background: transparent; color: var(--text); text-decoration: none; cursor: pointer;
+}
+.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+.error { color: #f87171; }
+#link-code { font: inherit; padding: 0.5rem; margin-right: 0.5rem; }

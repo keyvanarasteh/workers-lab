@@ -8,7 +8,7 @@ The lab hub is the instructor-owned `lab/hub/` deployment on
 The hub combines a Workers bot, a Mini App and a Telegram Serverless twin on one shared task catalog.
 
 - **Workers bot (`workers.qrofessor.com`):** `/tasks`, `/task <ID>`, `/github <username>`, `/status`, an HMAC-verified GitHub webhook posting pull requests to group topics, a daily digest and a live `rce-watch`.
-- **Mini App (`/tg/app/`):** browsable task catalog with one-tap "Reserve via PR" links, "My progress" view verified by Telegram `initData`, and onboarding checklist.
+- **Mini App (`/tg/app/`):** task catalog with "Reserve via PR" links and "My progress". Sign-in is Telegram `initData` inside Telegram; in a browser, the Telegram Login Widget or an email PIN behind Cloudflare Access.
 - **tgcloud twin:** mirrors `/tasks`, `/task`, `/status` and the Mini App catalog on Telegram Serverless as a live 20-point reference.
 
 ## Catalog and reservations

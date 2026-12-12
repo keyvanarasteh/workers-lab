@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Filled in by the worker (engine web/app.ts): the bot's username and numeric id, both public. -->
+  <meta name="tg-bot" content="" />
+  <meta name="tg-bot-id" content="" />
   <title>workers-lab Hub</title>
   <link rel="stylesheet" href="app.css" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -17,9 +20,31 @@
   </header>
 
   <main>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <section class="card" id="login" hidden>
+      <h2>Sign in</h2>
+      <p class="muted">The catalog and your progress need a sign-in. No password is kept here.</p>
+      <div class="actions">
+        <button id="tg-login" type="button" class="primary">Sign in with Telegram</button>
+        <a id="pin-login" class="button" href="/tg/auth/pin">Sign in with an email PIN</a>
+        <a id="open-bot" class="button" href="#">Open in Telegram</a>
+      </div>
+    </section>
+
+    <section class="card" id="link" hidden>
+      <h2>Link your Telegram account</h2>
+      <p class="muted">Your email is confirmed. Send /link to the bot and type the 8-digit code here.</p>
+      <form id="link-form" autocomplete="off">
+        <input id="link-code" inputmode="numeric" maxlength="9" placeholder="1234 5678" aria-label="Link code" required />
+        <button type="submit" class="primary">Link</button>
+      </form>
+    </section>
+
     <section class="card" id="progress-card">
       <h2>My Progress</h2>
       <p id="progress-text" class="muted">Connecting to session…</p>
+      <button id="logout" type="button" class="button" hidden>Sign out</button>
     </section>
 
     <section class="card">
