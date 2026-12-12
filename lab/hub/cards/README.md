@@ -22,8 +22,11 @@ A Worker has 10 ms of CPU on the free plan, too little to render a PNG. So:
 3. The hub sends the card with its caption. The delayed text task then finds the post already sent.
 
 The job authenticates with GitHub's identity token. The hub accepts only this repository's `cards.yml` on `master`, so
-there is no secret to store and the bot token stays in Cloudflare. GitHub runs scheduled workflows late at times; then
-the digest or alert goes out as text.
+there is no secret to store and the bot token stays in Cloudflare.
+
+A card is never lost to timing. GitHub starts scheduled workflows late at times, and holds a first-time contributor's
+workflow until it is approved. The text goes out meanwhile; the next run sends the card silently and deletes the text.
+An hourly catch-up run collects what is left, for up to 36 hours.
 
 ## Changing a card
 
@@ -40,4 +43,4 @@ The font is JetBrains Mono, under the SIL Open Font License ([`fonts/`](fonts/))
 
 ## Deploying
 
-Apply the D1 migration `0104_hub_cards.sql`, then deploy the hub. The workflow takes effect once it is on `master`.
+Apply the D1 migrations `0104_hub_cards.sql` and `0105_hub_cards_text.sql`, then deploy the hub. The workflow takes effect once it is on `master`.

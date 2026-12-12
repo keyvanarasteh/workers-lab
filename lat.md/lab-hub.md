@@ -15,7 +15,7 @@ The hub combines a Workers bot, a Mini App and a Telegram Serverless twin on one
 
 Pull request, showcase, digest and security posts carry an image card rendered by GitHub Actions, sent by the hub itself.
 
-A Worker cannot render a PNG within the free CPU limit, so `lab/hub/workers/cards.ts` records the post in D1 and queues the text with a delay. `.github/workflows/cards.yml` renders the card with `lab/hub/cards/render/` and hands it back, authenticated by a GitHub identity token; whoever claims the row first sends, so nothing is posted twice and nothing is lost. Pull requests run an empty trigger workflow and `cards.yml` follows it with `workflow_run`, from master, because GitHub blocks `pull_request_target` on public repositories.
+A Worker cannot render a PNG within the free CPU limit, so `lab/hub/workers/cards.ts` records the post in D1 and queues the text with a delay. `.github/workflows/cards.yml` renders the card with `lab/hub/cards/render/` and hands it back, authenticated by a GitHub identity token; whoever claims the row first sends, so nothing is posted twice and nothing is lost. A card arriving after the text replaces it; an hourly run catches late or held workflows. Pull requests run an empty trigger workflow and `cards.yml` follows it with `workflow_run`, from master, because GitHub blocks `pull_request_target` on public repositories.
 
 ## Catalog and reservations
 

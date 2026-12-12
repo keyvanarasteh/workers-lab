@@ -11,6 +11,7 @@ on:
   schedule:
     - cron: '10 0,12 * * *' # security advisories (hub polls at 00 and 12 UTC)
     - cron: '5 9 * * *' # daily digest
+    - cron: '35 * * * *' # catch-up: late schedules and pull requests whose workflow waits for approval
   workflow_dispatch:
 
 permissions:

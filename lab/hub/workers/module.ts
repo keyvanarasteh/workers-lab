@@ -22,6 +22,7 @@ import {
   prCard,
   queuePost,
   receiveCard,
+  recordText,
   releaseCard,
   type CardEnv,
   type GroupPost,
@@ -128,9 +129,11 @@ const hubMyProgressEndpoint = defineEndpoint('hubMyProgress', async (_input: Rec
   return { ok: true, userId: c.user.id, github, live, items: github ? ofHandle(items, github) : [] };
 });
 
-async function sendPost(input: GroupPost, c: TaskContext): Promise<void> {
+/** Sends a post without a card; returns the ids of the messages it became. */
+async function sendPost(input: GroupPost, c: TaskContext): Promise<number[]> {
+  const ids = (sent: unknown) => [sent].flat().map((m) => (m as { message_id?: number } | undefined)?.message_id).filter((id): id is number => typeof id === 'number');
   const { chatId, threadId, media, linkPreview, silent } = input;
-  if (!chatId || !input.text) return;
+  if (!chatId || !input.text) return [];
   const text = fitHtml(input.text, media?.length ? 1024 : 4096);
   const fallbackText = input.fallbackText && fitHtml(input.fallbackText, 4096);
   // where and how every variant below is delivered
@@ -144,24 +147,24 @@ async function sendPost(input: GroupPost, c: TaskContext): Promise<void> {
       if (media.length === 1) {
         const item = media[0]!;
         if (item.type === 'video') {
-          await c.api.call('sendVideo', {
+          return ids(await c.api.call('sendVideo', {
             chat_id: chatId,
             video: item.url,
             caption: text,
             parse_mode: 'HTML',
             ...thread,
-          });
+          }));
         } else {
-          await c.api.call('sendPhoto', {
+          return ids(await c.api.call('sendPhoto', {
             chat_id: chatId,
             photo: item.url,
             caption: text,
             parse_mode: 'HTML',
             ...thread,
-          });
+          }));
         }
       } else {
-        await c.api.call('sendMediaGroup', {
+        return ids(await c.api.call('sendMediaGroup', {
           chat_id: chatId,
           media: media.slice(0, 10).map((m, i) => ({
             type: m.type,
@@ -169,21 +172,20 @@ async function sendPost(input: GroupPost, c: TaskContext): Promise<void> {
             ...(i === 0 ? { caption: text, parse_mode: 'HTML' } : {}),
           })),
           ...thread,
-        });
+        }));
       }
-      return;
     } catch {
       // Telegram refused a file or URL — fall back to sending the text post.
     }
   }
 
-  await c.api.sendMessage({
+  return ids(await c.api.sendMessage({
     chat_id: chatId,
     text: fallbackText ?? text,
     parse_mode: 'HTML',
     ...(linkPreview ? { link_preview_options: { is_disabled: false } } : {}),
     ...thread,
-  });
+  }));
 }
 
 export const hubModule = defineModule({
@@ -381,7 +383,7 @@ export const hubModule = defineModule({
             } else {
               const num = typeof pr.number === 'number' ? ` #${pr.number}` : '';
               const title = renderMarkdown(cut(pr.title ?? '(untitled)', 300));
-              post.text = `<b>PR ${escapeHtml(action)}${num}</b>: ${title}\nby @${escapeHtml(pr.user?.login ?? 'unknown')}`;
+              post.text = `<b>PR ${escapeHtml(action)}${num}</b>: ${title}\nby <code>${escapeHtml(pr.user?.login ?? 'unknown')}</code>`;
             }
             if (CARD_ACTIONS.has(action)) {
               const key = `pr:${pr.number ?? 0}:${action}:${pr.updated_at ?? delivery}`;
@@ -403,7 +405,9 @@ export const hubModule = defineModule({
       // the card route sends this post itself when its image arrives in time
       if (post.cardKey && !(await claimCard(c.env.DB, post.cardKey))) return;
       try {
-        await sendPost(post, c);
+        const sent = await sendPost(post, c);
+        // remembered so that a late card can take the text's place
+        if (post.cardKey) await recordText(c.env.DB, post.cardKey, sent);
       } catch (error) {
         if (post.cardKey) await releaseCard(c.env.DB, post.cardKey);
         throw error;

@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 /** `hub_cache` and `hub_cards` in a real SQLite database, built from their migrations (tests run from the repository root). */
 export function cacheDb(): D1Database {
   const sql = new DatabaseSync(':memory:');
-  for (const file of ['0103_hub_cache.sql', '0104_hub_cards.sql']) {
+  for (const file of ['0103_hub_cache.sql', '0104_hub_cards.sql', '0105_hub_cards_text.sql']) {
     sql.exec(readFileSync(`lab/hub/workers/migrations/${file}`, 'utf8'));
   }
   const real = (query: string) => query.includes('hub_cache') || query.includes('hub_cards');

@@ -136,3 +136,34 @@ test('cards: values are cut to fit and carry no mentions or student numbers', ()
   assert.equal(card.props.kind_label, 'RESERVED');
   assert.ok(!/@bob|220102001/.test(JSON.stringify(card.props)));
 });
+
+test('cards: a card that comes after the text replaces it, silently and once', async () => {
+  const uploads = stubNetwork();
+  const { env, queued, card } = setup();
+  await queuePost(env, { ...card, post: { ...card.post, silent: false } }, 3600);
+  const api = await runTask(env, queued[0]!.input); // the workflow was late: the text went out
+  assert.equal(api.sent('sendMessage').length, 1);
+
+  const listed = await listCards(new Request('https://x/m/hub/card', { headers: { authorization: await token() } }), env);
+  assert.equal(((await listed.json()) as { cards: unknown[] }).cards.length, 1);
+  assert.deepEqual(await (await upload(env, card.key)).json(), { ok: true, sent: true });
+  assert.deepEqual(uploads.map((u) => u.method), ['sendPhoto', 'deleteMessage']);
+  assert.equal(uploads[0]!.form.get('disable_notification'), 'true');
+  assert.ok(Number(uploads[1]!.form.get('message_id')) > 0);
+
+  assert.deepEqual(await (await upload(env, card.key)).json(), { ok: true, sent: false });
+  assert.equal(uploads.length, 2);
+  restore();
+});
+
+test('cards: a refused replacement leaves the text in place for the next run', async () => {
+  const uploads = stubNetwork(400);
+  const { env, queued, card } = setup();
+  await queuePost(env, card, 240);
+  await runTask(env, queued[0]!.input);
+  assert.equal((await upload(env, card.key)).status, 502);
+  assert.ok(!uploads.some((u) => u.method === 'deleteMessage'));
+  const listed = await listCards(new Request('https://x/m/hub/card', { headers: { authorization: await token() } }), env);
+  assert.equal(((await listed.json()) as { cards: unknown[] }).cards.length, 1);
+  restore();
+});

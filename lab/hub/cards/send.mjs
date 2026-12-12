@@ -17,9 +17,10 @@ async function call(input, init = {}) {
 const { value } = await call(`${url}&audience=workers-lab-hub`, { headers: { authorization: `Bearer ${request}` } });
 const authorization = `Bearer ${value}`;
 
-// GitHub's webhook may reach the hub a little after this job starts
+// GitHub's webhook may reach the hub a little after this job starts; a catch-up run does not wait
+const attempts = process.env.GITHUB_EVENT_NAME === 'schedule' ? 1 : 6;
 let cards = [];
-for (let attempt = 0; attempt < 6 && !cards.length; attempt++) {
+for (let attempt = 0; attempt < attempts && !cards.length; attempt++) {
   if (attempt) await new Promise((resolve) => setTimeout(resolve, 10_000));
   ({ cards } = await call(HUB, { headers: { authorization } }));
 }
