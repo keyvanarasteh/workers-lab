@@ -13,14 +13,14 @@ Student PRs must not modify `lab/` (enforced by `scripts/engine-guard.mjs` and `
 ## Deploy (Instructor Only)
 
 ```sh
-cd lab/hub/workers
-npx wrangler d1 migrations apply DB --remote
-npx wrangler secret put TELEGRAM_BOT_TOKEN
-npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
-npx wrangler secret put ADMIN_TOKEN
-npx wrangler secret put ADMIN_CHAT_IDS
-npx wrangler secret put GITHUB_WEBHOOK_SECRET
-npx wrangler secret put HUB_GROUP_ID
-npx wrangler deploy
+npx wrangler d1 migrations apply DB --remote --config lab/hub/workers/wrangler.jsonc
+# once, and whenever a value changes: TELEGRAM_BOT_TOKEN TELEGRAM_WEBHOOK_SECRET ADMIN_TOKEN
+# GITHUB_WEBHOOK_SECRET ADMIN_CHAT_IDS HUB_GROUP_ID HUB_TOPIC_ANNOUNCEMENTS HUB_TOPIC_PRS
+# HUB_TOPIC_SHOWCASE HUB_TOPIC_SECURITY (optional: GITHUB_TOKEN, read-only)
+npx wrangler secret put <NAME> --config lab/hub/workers/wrangler.jsonc
+npx wrangler deploy --config lab/hub/workers/wrangler.jsonc
 ADMIN_TOKEN=... WORKER_URL=https://workers.qrofessor.com npm run setup
 ```
+
+Run the setup before Cloudflare Access protects `/admin*`; afterwards it needs an Access service token.
+The hub uses one cron trigger (the free plan allows five per account).

@@ -7,9 +7,19 @@ The lab hub is the instructor-owned `lab/hub/` deployment on
 
 The hub combines a Workers bot, a Mini App and a Telegram Serverless twin on one shared task catalog.
 
-- **Workers bot (`workers.qrofessor.com`):** `/tasks` and `/task <ID>` catalog queries, `/status <github>` student progress, HMAC-verified GitHub webhook posting PR and reservation events to Telegram group topics, daily digest cron and live `rce-watch` alerts.
+- **Workers bot (`workers.qrofessor.com`):** `/tasks`, `/task <ID>`, `/github <username>`, `/status`, an HMAC-verified GitHub webhook posting pull requests to group topics, a daily digest and a live `rce-watch`.
 - **Mini App (`/tg/app/`):** browsable task catalog with one-tap "Reserve via PR" links, "My progress" view verified by Telegram `initData`, and onboarding checklist.
 - **tgcloud twin:** mirrors `/tasks`, `/task`, `/status` and the Mini App catalog on Telegram Serverless as a live 20-point reference.
+
+## Catalog and reservations
+
+Tasks are bundled from `tasks/tasks.json`; their status comes from `reservations/` on `master`.
+
+Reservations are read from GitHub at one commit and cached in KV for five minutes; a push webhook expires the cache. When they cannot be read, no task is shown as free.
+
+## One cron
+
+The free plan allows five cron triggers per account, so the hub registers one, at 00, 03, 09 and 12 UTC: `rce-watch` at 00 and 12, the engine cleanup at 03, the digest at 09.
 
 ## Boundaries
 

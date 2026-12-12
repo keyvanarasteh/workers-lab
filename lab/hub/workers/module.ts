@@ -12,10 +12,13 @@ import {
   type Env,
   type TaskContext,
 } from '@workers-lab/engine';
+import { expireReservations, loadCatalog, TASKS, type CatalogItem } from './catalog';
+import { pollForHub } from './rce';
 
 export interface HubEnv extends Env {
   GITHUB_WEBHOOK_SECRET?: string;
   GITHUB_REPO?: string;
+  GITHUB_TOKEN?: string;
   HUB_BASE_URL?: string;
   HUB_GROUP_ID?: string;
   HUB_TOPIC_ANNOUNCEMENTS?: string;
@@ -23,24 +26,6 @@ export interface HubEnv extends Env {
   HUB_TOPIC_SHOWCASE?: string;
   HUB_TOPIC_SECURITY?: string;
 }
-
-export interface CatalogItem {
-  id: string;
-  title: string;
-  course: 'BGT207' | 'MYO062';
-  status: string;
-  github?: string;
-  slug?: string;
-}
-
-const DEFAULT_TASKS: CatalogItem[] = [
-  { id: 'WRK-00', title: 'RCE Watch (Instructor Example)', course: 'BGT207', status: 'example', slug: 'rce-watch' },
-  { id: 'WRK-01', title: 'Firewall Log Alarm', course: 'BGT207', status: 'available' },
-  { id: 'WRK-02', title: 'Vendor Firewall CVE Watch', course: 'BGT207', status: 'available' },
-  { id: 'WRK-03', title: 'TLS Certificate Expiry Monitor', course: 'BGT207', status: 'available' },
-  { id: 'WPT-01', title: 'Engagement Scope & Rules Manager', course: 'MYO062', status: 'available' },
-  { id: 'WPT-02', title: 'Out-of-Band Interaction Catcher', course: 'MYO062', status: 'available' },
-];
 
 export async function verifyGithubSignature(secret: string, body: string, header: string | null): Promise<boolean> {
   if (!secret || !header || !header.startsWith('sha256=')) return false;
@@ -60,18 +45,6 @@ export async function verifyGithubSignature(secret: string, body: string, header
   return safeEqual(expected, header);
 }
 
-async function loadCatalog(env: HubEnv): Promise<CatalogItem[]> {
-  try {
-    const cached = await env.CACHE?.get('hub:catalog', 'json');
-    if (Array.isArray(cached) && cached.length > 0) {
-      return cached as CatalogItem[];
-    }
-  } catch {
-    // fall back to built-in summary
-  }
-  return DEFAULT_TASKS;
-}
-
 function topicIdFor(env: HubEnv, topicKey: string): number | undefined {
   const map: Record<string, string | undefined> = {
     announcements: env.HUB_TOPIC_ANNOUNCEMENTS,
@@ -85,38 +58,78 @@ function topicIdFor(env: HubEnv, topicKey: string): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+/** 00 and 12 UTC: rce-watch poll · 03: the engine's nightly cleanup · 09: daily digest. */
+export async function runHubCron(c: BotContext, hour: number): Promise<void> {
+  if (hour === 0 || hour === 12) await pollForHub(c);
+  if (hour === 3) await c.enqueue('cleanup', {});
+  if (hour !== 9) return;
+  const env = c.env as HubEnv;
+  if (!env.HUB_GROUP_ID) return;
+  const { live, items } = await loadCatalog(env);
+  if (!live) return;
+  const open = items.filter((i) => i.status === 'available').length;
+  await c.enqueue('sendTopicAlert', {
+    chatId: Number(env.HUB_GROUP_ID),
+    threadId: topicIdFor(env, 'announcements'),
+    text: `<b>workers-lab daily digest</b>\nFree tasks: ${open} · taken: ${items.filter((i) => i.github).length}`,
+  });
+}
+
+/** One cron for everything: the free plan allows only 5 cron triggers per account. */
+export const HUB_CRON = '0 0,3,9,12 * * *';
+
+async function watchedHandle(db: D1Database, userId: number): Promise<string | null> {
+  const row = await db.prepare('SELECT github_handle FROM hub_watches WHERE user_id = ?')
+    .bind(userId)
+    .first<{ github_handle: string }>();
+  return row?.github_handle ?? null;
+}
+
+const ofHandle = (items: CatalogItem[], handle: string) =>
+  items.filter((i) => i.github?.toLowerCase() === handle.toLowerCase());
+
+function parseHandle(raw: string, usage: string): string {
+  const handle = raw.trim().replace(/^@/, '');
+  if (!/^[a-zA-Z0-9-]{1,39}$/.test(handle)) throw new UserError(usage);
+  return handle;
+}
+
+const STALE_NOTE = '\n\n⚠️ Reservation data is not available right now; try again in a few minutes.';
+
 const hubCatalogEndpoint = defineEndpoint('hubCatalog', async (_input: Record<string, unknown>, c: EndpointContext) => {
-  const items = await loadCatalog(c.env as HubEnv);
-  return { ok: true, items };
+  return { ok: true, ...(await loadCatalog(c.env as HubEnv)) };
 });
 
 const hubMyProgressEndpoint = defineEndpoint('hubMyProgress', async (_input: Record<string, unknown>, c: EndpointContext) => {
-  const row = await c.env.DB.prepare('SELECT github_handle FROM hub_watches WHERE user_id = ?')
-    .bind(c.user.id)
-    .first<{ github_handle: string }>();
-  const items = await loadCatalog(c.env as HubEnv);
-  const mine = row ? items.filter((i) => i.github?.toLowerCase() === row.github_handle.toLowerCase()) : [];
-  return { ok: true, userId: c.user.id, github: row?.github_handle ?? null, items: mine };
+  const github = await watchedHandle(c.env.DB, c.user.id);
+  const { live, items } = await loadCatalog(c.env as HubEnv);
+  return { ok: true, userId: c.user.id, github, live, items: github ? ofHandle(items, github) : [] };
 });
 
 export const hubModule = defineModule({
   name: 'hub',
   commands: [
-    { command: 'tasks', description: { tr: 'Uygun görev kimliklerini listele', en: 'List available task IDs' } },
+    { command: 'tasks', description: { tr: 'Tüm görevleri ve durumlarını listele', en: 'List all tasks and their status' } },
     { command: 'task', description: { tr: 'Tek bir görevin detayını göster', en: 'Show one task detail' } },
-    { command: 'status', description: { tr: 'Katkıcı rezervasyon ve PR durumu', en: 'Contributor reservation & PR status' } },
+    { command: 'github', description: { tr: 'GitHub kullanıcı adını kaydet', en: 'Save your GitHub username' } },
+    { command: 'status', description: { tr: 'Rezervasyon ve PR durumu', en: 'Reservation and PR status' } },
     { command: 'topicid', description: { tr: 'Bulunulan konunun thread ID bilgisini yazdır', en: 'Print current topic thread ID' }, admin: true },
     { command: 'announce', description: { tr: 'Belirtilen grup konusuna duyuru gönder', en: 'Post announcement to a group topic' }, admin: true },
   ],
 
   register(r) {
-    r.onCommand('tasks', async (c) => {
-      const items = await loadCatalog(c.env as HubEnv);
-      const lines = items.slice(0, 15).map(
-        (t) => `• <code>${escapeHtml(t.id)}</code> [${escapeHtml(t.course)}] — ${escapeHtml(t.title)} (<i>${escapeHtml(t.status)}</i>)`
-      );
+    r.onCommand('tasks', async (c, cmd) => {
+      const course = cmd.args.trim().toUpperCase();
+      const { live, items } = await loadCatalog(c.env as HubEnv);
+      const lines = items
+        .filter((t) => !course || t.course === course)
+        .map((t) => {
+          const mark = t.status === 'available' ? '🟢' : t.status === 'unknown' ? '❔' : t.status === 'example' ? '⭐' : '🔒';
+          return `${mark} <code>${escapeHtml(t.id)}</code> ${escapeHtml(t.title)}${t.github ? ` — @${escapeHtml(t.github)}` : ''}`;
+        });
+      if (!lines.length) throw new UserError('Usage: /tasks, /tasks BGT207 or /tasks MYO062');
       await c.reply(
-        `<b>workers-lab Tasks</b>\n\n${lines.join('\n')}\n\nUse <code>/task WRK-01</code> or open the Mini App.`
+        `<b>workers-lab tasks</b> (🟢 free · 🔒 taken · ⭐ example)\n\n${lines.join('\n')}\n\nDetails: <code>/task WRK-01</code>${live ? '' : STALE_NOTE}`
       );
     });
 
@@ -125,30 +138,53 @@ export const hubModule = defineModule({
       if (!/^(WRK|WPT)-[0-9]{2}$/.test(id)) {
         throw new UserError('Usage: /task WRK-01 or /task WPT-01');
       }
-      const items = await loadCatalog(c.env as HubEnv);
-      const item = items.find((t) => t.id === id);
-      if (!item) {
-        await c.reply(`Task <code>${escapeHtml(id)}</code> is open in the full catalog (tasks/TASKS.md).`);
-        return;
-      }
+      const task = TASKS.find((t) => t.id === id);
+      if (!task) throw new UserError(`There is no task ${id}. See /tasks.`);
+      const { live, items } = await loadCatalog(c.env as HubEnv);
+      const item = items.find((t) => t.id === id)!;
       await c.reply(
-        `<b>${escapeHtml(item.id)} — ${escapeHtml(item.title)}</b>\nCourse: ${escapeHtml(item.course)}\nStatus: ${escapeHtml(item.status)}`
+        [
+          `<b>${escapeHtml(task.id)} — ${escapeHtml(task.title)}</b>`,
+          `${escapeHtml(task.course)} · ${escapeHtml(item.status)}${item.github ? ` (@${escapeHtml(item.github)})` : ''}`,
+          '',
+          escapeHtml(task.goal),
+          '',
+          `<b>Features:</b> ${escapeHtml(task.features.join(', '))}`,
+          `<b>Commands:</b> ${escapeHtml(task.commands.map((x) => `/${x}`).join(' '))}`,
+          `<b>Security focus:</b> ${escapeHtml(task.securityFocus)}`,
+          '<b>Done when:</b>',
+          ...task.doneWhen.map((d) => `• ${escapeHtml(d)}`),
+        ].join('\n') + (live ? '' : STALE_NOTE)
       );
     });
 
+    r.onCommand('github', async (c, cmd) => {
+      const userId = c.userId;
+      if (userId === null) return;
+      const handle = parseHandle(cmd.args, 'Usage: /github <username>');
+      await c.env.DB.prepare(
+        'INSERT INTO hub_watches (user_id, github_handle, updated_at) VALUES (?, ?, ?) ' +
+        'ON CONFLICT(user_id) DO UPDATE SET github_handle = excluded.github_handle, updated_at = excluded.updated_at'
+      ).bind(userId, handle, Math.floor(Date.now() / 1000)).run();
+      await c.reply(`Saved <b>@${escapeHtml(handle)}</b>. Use /status, or open “My Progress” in the Mini App. /forget deletes it.`);
+    });
+
     r.onCommand('status', async (c, cmd) => {
-      const handle = cmd.args.trim().replace(/^@/, '');
-      if (!/^[a-zA-Z0-9-]{1,39}$/.test(handle)) {
-        throw new UserError('Usage: /status <github-username>');
-      }
-      const items = await loadCatalog(c.env as HubEnv);
-      const matches = items.filter((t) => t.github?.toLowerCase() === handle.toLowerCase());
+      const usage = 'Usage: /status <github-username>, or save yours with /github <username>';
+      const saved = !cmd.args.trim() && c.userId !== null ? await watchedHandle(c.env.DB, c.userId) : null;
+      const handle = saved ?? parseHandle(cmd.args, usage);
+      const { live, items } = await loadCatalog(c.env as HubEnv);
+      const matches = ofHandle(items, handle);
       if (matches.length === 0) {
-        await c.reply(`No active reservation or merged bot found for @${escapeHtml(handle)}.`);
+        await c.reply(
+          (live ? `No reservation found for @${escapeHtml(handle)}.` : `Cannot check @${escapeHtml(handle)}.`) + (live ? '' : STALE_NOTE)
+        );
         return;
       }
-      const lines = matches.map((m) => `• <code>${escapeHtml(m.id)}</code> — ${escapeHtml(m.status)}`);
-      await c.reply(`<b>Status for @${escapeHtml(handle)}</b>\n${lines.join('\n')}`);
+      const lines = matches.map(
+        (m) => `• <code>${escapeHtml(m.id)}</code> ${escapeHtml(m.title)} — ${escapeHtml(m.status)}${m.pr ? `\n  ${escapeHtml(m.pr)}` : ''}`
+      );
+      await c.reply(`<b>Status for @${escapeHtml(handle)}</b>\n${lines.join('\n')}${live ? '' : STALE_NOTE}`);
     });
 
     r.onCommand('topicid', guarded(adminOnly(), async (c) => {
@@ -211,6 +247,8 @@ export const hubModule = defineModule({
             .run();
         }
 
+        if (event === 'push') await expireReservations(hubEnv);
+
         let payload: Record<string, unknown> = {};
         try {
           payload = JSON.parse(body) as Record<string, unknown>;
@@ -255,17 +293,7 @@ export const hubModule = defineModule({
   },
 
   schedules: {
-    '0 9 * * *': async (c: BotContext) => {
-      const env = c.env as HubEnv;
-      if (!env.HUB_GROUP_ID || !env.TASKS) return;
-      const items = await loadCatalog(env);
-      const available = items.filter((i) => i.status === 'available').length;
-      await c.enqueue('sendTopicAlert', {
-        chatId: Number(env.HUB_GROUP_ID),
-        threadId: topicIdFor(env, 'announcements'),
-        text: `<b>workers-lab Daily Digest</b>\nAvailable catalog items: ${available}/${items.length}`,
-      });
-    },
+    [HUB_CRON]: (c: BotContext) => runHubCron(c, new Date().getUTCHours()),
   },
 
   privacy: {

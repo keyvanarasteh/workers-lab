@@ -50,7 +50,7 @@ function renderCatalog() {
     title.textContent = `${item.id} — ${item.title}`;
     const meta = document.createElement('div');
     meta.className = 'item-meta';
-    meta.textContent = `${item.course} · ${item.status}${item.github ? ` (@${item.github})` : ''}`;
+    meta.textContent = `${item.course} · ${item.status === 'unknown' ? 'status unavailable' : item.status}${item.github ? ` (@${item.github})` : ''}`;
     left.append(title, meta);
     li.appendChild(left);
 
@@ -84,7 +84,7 @@ searchInput.addEventListener('input', renderCatalog);
     const cat = await api('hubCatalog');
     allItems = Array.isArray(cat.items) ? cat.items : [];
     renderCatalog();
-    statePill.textContent = 'Ready';
+    statePill.textContent = cat.live ? 'Ready' : 'Reservations unavailable';
   } catch (err) {
     statePill.textContent = 'Offline';
     catalogList.textContent = 'Could not load catalog.';
@@ -92,9 +92,15 @@ searchInput.addEventListener('input', renderCatalog);
 
   try {
     const prog = await api('hubMyProgress');
-    progressText.textContent = prog.github
-      ? `Linked GitHub: @${prog.github} (${prog.items.length} active item(s))`
-      : 'Open in Telegram or sign in to link your GitHub reservation.';
+    if (!prog.github) {
+      progressText.textContent = 'Send /github <username> to the bot, then reopen this page.';
+    } else if (prog.items.length) {
+      progressText.textContent = `@${prog.github}: ${prog.items.map((i) => `${i.id} (${i.status})`).join(', ')}`;
+    } else {
+      progressText.textContent = prog.live
+        ? `@${prog.github}: no reservation yet.`
+        : `@${prog.github}: reservation data is unavailable right now.`;
+    }
   } catch {
     progressText.textContent = 'Sign in via Telegram to view your personal progress.';
   }

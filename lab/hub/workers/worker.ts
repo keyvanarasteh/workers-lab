@@ -1,5 +1,6 @@
 import { createWorker, type Env } from '@workers-lab/engine';
 import { hubModule } from './module';
+import { hubRceWatch } from './rce';
 
 const PRIVACY_HTML = `<!doctype html>
 <html lang="en">
@@ -20,6 +21,7 @@ const PRIVACY_HTML = `<!doctype html>
   <ul>
     <li>Your Telegram user ID and preferred locale (<code>tr</code>/<code>en</code>) when you interact with the bot.</li>
     <li>Optional GitHub username link if you connect it for progress tracking.</li>
+    <li>For chats subscribed to security alerts: the chat ID and the chosen CVSS threshold.</li>
   </ul>
   <h2>What is never stored</h2>
   <ul>
@@ -55,7 +57,7 @@ const LANDING_HTML = `<!doctype html>
 </body>
 </html>`;
 
-const engineWorker = createWorker([hubModule]);
+const engineWorker = createWorker([hubModule, hubRceWatch]);
 
 export default {
   bot: engineWorker.bot,

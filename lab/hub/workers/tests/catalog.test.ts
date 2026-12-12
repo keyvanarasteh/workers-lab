@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { basics, createBot, handleMessage, type BotContext } from '@workers-lab/engine';
+import { loadCatalog, TASKS } from '../catalog';
+import { hubModule, runHubCron } from '../module';
+import { hubRceWatch, pollForHub } from '../rce';
+import { fakeCore, fakeMessage } from '../../../../workers-engine/tests/fixtures/telegram';
+
+function fakeKv() {
+  const m = new Map<string, string>();
+  return {
+    async get(k: string, type?: string) { const v = m.get(k); return v === undefined ? null : type === 'json' ? JSON.parse(v) : v; },
+    async put(k: string, v: string) { m.set(k, v); },
+  } as unknown as KVNamespace;
+}
+
+async function withFetch<T>(handler: (url: string) => Response, run: () => Promise<T>): Promise<T> {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL | Request) => handler(String(u))) as typeof fetch;
+  try { return await run(); } finally { globalThis.fetch = real; }
+}
+
+const github = (url: string) => {
+  if (url.endsWith('/commits/master')) return new Response('abc123');
+  if (url.includes('/contents/reservations')) {
+    return Response.json([{ name: '_schema.json', sha: 's', type: 'file' }, { name: 'WRK-01.json', sha: '1', type: 'file' }]);
+  }
+  if (url.endsWith('/abc123/reservations/WRK-01.json')) return Response.json({ id: 'WRK-01', github: 'octocat', status: 'reserved', date: '2026-12-18' });
+  return new Response('no', { status: 404 });
+};
+
+test('hub catalog lists every task and applies reservations from master', async () => {
+  const { live, items } = await withFetch(github, () => loadCatalog({ CACHE: fakeKv() }));
+  assert.equal(live, true);
+  assert.equal(items.length, TASKS.length);
+  assert.equal(items.length, 51);
+  assert.deepEqual([items.find((i) => i.id === 'WRK-01')?.status, items.find((i) => i.id === 'WRK-01')?.github], ['reserved', 'octocat']);
+  assert.equal(items.find((i) => i.id === 'WRK-02')?.status, 'available');
+});
+
+test('hub catalog never shows a task as free when GitHub cannot be read', async () => {
+  const { live, items } = await withFetch(() => new Response('limited', { status: 403 }), () => loadCatalog({ CACHE: fakeKv() }));
+  assert.equal(live, false);
+  assert.equal(items.some((i) => i.status === 'available'), false);
+});
+
+test('/tasks sends all 51 ids and /status finds the reservation', async () => {
+  const bot = createBot([basics, hubModule, hubRceWatch]);
+  const { core, api } = fakeCore({ CACHE: fakeKv() });
+  await withFetch(github, async () => {
+    await handleMessage(bot.registry, fakeMessage('/tasks'), { ...core, bot });
+    await handleMessage(bot.registry, fakeMessage('/status octocat'), { ...core, bot });
+  });
+  const all = api.sent().map((p) => String(p.text)).join('\n');
+  for (const t of TASKS) assert.match(all, new RegExp(t.id));
+  assert.match(all, /Status for @octocat[\s\S]*WRK-01/);
+});
+
+test('rce-watch: the first poll records silently, a new advisory is queued', async () => {
+  const queued: string[] = [];
+  const { core } = fakeCore({ CACHE: fakeKv() });
+  const c: BotContext = { ...core, enqueue: async (name) => { queued.push(name); } };
+  const feed = (ids: string[]) => () =>
+    Response.json({ vulnerabilities: ids.map((cveID) => ({ cveID, vulnerabilityName: 'Remote code execution' })) });
+  await withFetch(feed(['CVE-2026-0001']), () => pollForHub(c));
+  assert.deepEqual(queued, []);
+  await withFetch(feed(['CVE-2026-0002', 'CVE-2026-0001']), () => pollForHub(c));
+  assert.deepEqual(queued, ['notify']);
+});
+
+test('the single hub cron runs cleanup at 03 UTC', async () => {
+  const queued: string[] = [];
+  const { core } = fakeCore({ CACHE: fakeKv() });
+  await runHubCron({ ...core, enqueue: async (name) => { queued.push(name); } }, 3);
+  assert.deepEqual(queued, ['cleanup']);
+});

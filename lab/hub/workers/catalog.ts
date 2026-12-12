@@ -1,0 +1,156 @@
+/**
+ * The hub's task catalog: every task in tasks/tasks.json (bundled at deploy time), with its live status from the
+ * reservations/ files on master. Reservations are read from GitHub and cached in KV; a push webhook expires
+ * the cache. Files are pinned to one commit, so a cached entry can never hold another commit's content.
+ */
+import { errorText, log } from '@workers-lab/engine';
+import data from '../../../tasks/tasks.json';
+
+export interface Task {
+  id: string;
+  course: string;
+  reservable: boolean;
+  title: string;
+  goal: string;
+  features: string[];
+  commands: string[];
+  securityFocus: string;
+  doneWhen: string[];
+}
+
+export const TASKS = data.tasks as Task[];
+
+export interface Reservation {
+  id: string;
+  github: string;
+  status: 'reserved' | 'in-progress' | 'pr-open' | 'done' | 'released';
+  slug?: string;
+  pr?: string;
+}
+
+export interface CatalogItem {
+  id: string;
+  title: string;
+  course: string;
+  status: string;
+  github?: string;
+  slug?: string;
+  pr?: string;
+}
+
+export interface CatalogEnv {
+  CACHE: KVNamespace;
+  GITHUB_REPO?: string;
+  /** optional read-only token: raises GitHub's rate limit */
+  GITHUB_TOKEN?: string;
+}
+
+interface Snapshot {
+  at: number;
+  commit: string;
+  complete: boolean;
+  files: Record<string, { sha: string; r: Reservation | null }>;
+}
+
+const KEY = 'hub:reservations';
+const TTL_MS = 5 * 60_000;
+const RETRY_MS = 60_000;
+/** A Worker may make 50 subrequests per invocation on the free plan. */
+const MAX_FILES_PER_REFRESH = 40;
+const STATUSES = ['reserved', 'in-progress', 'pr-open', 'done', 'released'];
+
+export function parseReservation(name: string, raw: unknown): Reservation | null {
+  const r = raw as Partial<Reservation> | null;
+  if (!r || `${r.id}.json` !== name) return null;
+  if (typeof r.github !== 'string' || !/^[A-Za-z0-9-]{1,39}$/.test(r.github)) return null;
+  if (typeof r.status !== 'string' || !STATUSES.includes(r.status)) return null;
+  return {
+    id: r.id!,
+    github: r.github,
+    status: r.status,
+    ...(typeof r.slug === 'string' ? { slug: r.slug } : {}),
+    ...(typeof r.pr === 'string' && r.pr.startsWith('https://github.com/') ? { pr: r.pr } : {}),
+  };
+}
+
+async function refresh(env: CatalogEnv, old: Snapshot | null): Promise<Snapshot> {
+  const repo = env.GITHUB_REPO ?? 'keyvanarasteh/workers-lab';
+  const api = async (path: string, accept: string) => {
+    const res = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
+      headers: {
+        accept,
+        'user-agent': 'workers-lab-hub',
+        ...(env.GITHUB_TOKEN ? { authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}),
+      },
+    });
+    if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}`);
+    return res;
+  };
+
+  const commit = (await (await api('commits/master', 'application/vnd.github.sha')).text()).trim();
+  if (old?.complete && old.commit === commit) return { ...old, at: Date.now() };
+
+  const listing = (await (await api(`contents/reservations?ref=${commit}`, 'application/vnd.github+json')).json()) as
+    { name: string; sha: string; type: string }[];
+  const files: Snapshot['files'] = {};
+  let fetched = 0;
+  let complete = true;
+  for (const f of listing) {
+    if (f.type !== 'file' || !/^(WRK|WPT)-[0-9]{2}\.json$/.test(f.name)) continue;
+    const known = old?.files[f.name];
+    if (known?.sha === f.sha) {
+      files[f.name] = known;
+      continue;
+    }
+    if (fetched >= MAX_FILES_PER_REFRESH) {
+      complete = false;
+      continue;
+    }
+    fetched++;
+    const res = await fetch(`https://raw.githubusercontent.com/${repo}/${commit}/reservations/${f.name}`);
+    if (!res.ok) throw new Error(`GitHub ${res.status} for reservations/${f.name}`);
+    let parsed: unknown = null;
+    try {
+      parsed = await res.json();
+    } catch {
+      // an unreadable file reserves nothing
+    }
+    files[f.name] = { sha: f.sha, r: parseReservation(f.name, parsed) };
+  }
+  return { at: complete ? Date.now() : 0, commit, complete, files };
+}
+
+/** `live: false` means the reservations are not (fully) known: do not present a task as free. */
+export async function loadReservations(env: CatalogEnv): Promise<{ live: boolean; list: Reservation[] }> {
+  let snap = (await env.CACHE.get(KEY, 'json')) as Snapshot | null;
+  if (!snap || Date.now() - snap.at >= TTL_MS) {
+    try {
+      snap = await refresh(env, snap);
+      await env.CACHE.put(KEY, JSON.stringify(snap));
+    } catch (e) {
+      log('warn', 'reservations refresh failed', { error: errorText(e) });
+      // keep serving the last copy, and do not ask GitHub again for a minute
+      if (snap) await env.CACHE.put(KEY, JSON.stringify({ ...snap, at: Date.now() - TTL_MS + RETRY_MS }));
+    }
+  }
+  if (!snap) return { live: false, list: [] };
+  return { live: snap.complete, list: Object.values(snap.files).flatMap((f) => (f.r ? [f.r] : [])) };
+}
+
+export async function expireReservations(env: CatalogEnv): Promise<void> {
+  const snap = (await env.CACHE.get(KEY, 'json')) as Snapshot | null;
+  if (snap) await env.CACHE.put(KEY, JSON.stringify({ ...snap, at: 0 }));
+}
+
+export async function loadCatalog(env: CatalogEnv): Promise<{ live: boolean; items: CatalogItem[] }> {
+  const { live, list } = await loadReservations(env);
+  const byId = new Map(list.filter((r) => r.status !== 'released').map((r) => [r.id, r]));
+  const items = TASKS.map((t): CatalogItem => {
+    const base = { id: t.id, title: t.title, course: t.course };
+    if (!t.reservable) return { ...base, status: 'example' };
+    const r = byId.get(t.id);
+    if (!r) return { ...base, status: live ? 'available' : 'unknown' };
+    return { ...base, status: r.status, github: r.github, slug: r.slug, pr: r.pr };
+  });
+  return { live, items };
+}
