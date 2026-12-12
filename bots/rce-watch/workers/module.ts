@@ -1,5 +1,5 @@
 import {
-  adminOnly, defineEndpoint, defineModule, escapeHtml, guarded, log, nowSec, UserError,
+  adminOnly, defineEndpoint, defineModule, escapeHtml, guarded, log, nowSec, TelegramError, UserError,
   type BotContext, type EndpointContext, type TaskContext,
 } from '@workers-lab/engine';
 import { fetchKevAdvisories, type Advisory } from './feeds';
@@ -39,23 +39,38 @@ export async function pollSources(c: BotContext): Promise<void> {
   }
 }
 
+/** The free plan allows 50 subrequests per invocation, so one run alerts one batch of chats. */
+const ALERT_BATCH = 25;
+
+/** Alerts one batch, then queues itself with a cursor until every subscribed chat has the advisory. */
 export async function sendAlert(input: unknown, c: TaskContext): Promise<void> {
-  const item = input as Advisory;
-  if (!item?.id) return;
-  const rows = await c.env.DB.prepare('SELECT chat_id, min_cvss FROM rce_subscriptions WHERE min_cvss <= ?')
-    .bind(item.cvss ?? 0)
-    .all<{ chat_id: number; min_cvss: number }>();
+  const { cursor, ...item } = (input ?? {}) as Advisory & { cursor?: number };
+  if (!item.id) return;
+  const { results } = await c.env.DB.prepare(
+    'SELECT chat_id FROM rce_subscriptions WHERE min_cvss <= ? AND chat_id > ? ORDER BY chat_id LIMIT ?',
+  )
+    .bind(item.cvss ?? 0, cursor ?? Number.MIN_SAFE_INTEGER, ALERT_BATCH)
+    .all<{ chat_id: number }>();
   const text =
     `<b>${escapeHtml(item.id)}</b> (${escapeHtml(item.source)}, CVSS ${item.cvss})\n` +
     `${escapeHtml(item.title)}\n` +
     `<a href="${escapeHtml(item.url)}">Advisory</a>`;
-  for (const row of rows.results) {
+
+  let last = cursor ?? Number.MIN_SAFE_INTEGER;
+  for (const row of results) {
     try {
       await c.api.sendMessage({ chat_id: row.chat_id, text, parse_mode: 'HTML' });
     } catch (err) {
+      if (err instanceof TelegramError && err.retryAfter) {
+        // flood control: go on from this same chat, later
+        await c.enqueue('notify', { ...item, cursor: last }, { delay: err.retryAfter });
+        return;
+      }
       log('warn', 'rce-watch alert failed', { chatId: row.chat_id, error: String(err) });
     }
+    last = row.chat_id;
   }
+  if (results.length === ALERT_BATCH) await c.enqueue('notify', { ...item, cursor: last }, { delay: 1 });
 }
 
 const getLatest = defineEndpoint('latest', async (_input: Record<string, unknown>, c: EndpointContext) => {

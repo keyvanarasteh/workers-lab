@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { basics, createBot, handleMessage } from '@workers-lab/engine';
+import { basics, createBot, handleMessage, TelegramError, type TaskContext } from '@workers-lab/engine';
 import { fakeCore, fakeMessage } from '../../../../workers-engine/tests/fixtures/telegram';
-import rceWatch, { parseMinCvss } from '../module';
+import rceWatch, { parseMinCvss, sendAlert } from '../module';
 import { isRceAdvisory } from '../feeds';
 
 test('rce-watch: parseMinCvss validates range and rejects invalid thresholds', () => {
@@ -54,4 +54,49 @@ test('rce-watch: forget deletes chat subscription', async () => {
   const db = fakeCore().db;
   await rceWatch.forget?.(db as unknown as D1Database, 42);
   assert.ok(db.statements.some((s) => /DELETE FROM rce_subscriptions/.test(s.sql) && s.binds[0] === 42));
+});
+
+/** A task context over `count` subscribed chats (ids 1..count). */
+function alertContext(count: number, send: (chatId: number) => void = () => {}) {
+  const sent: number[] = [];
+  const queued: { input: { cursor?: number }; delay?: number }[] = [];
+  const chats = Array.from({ length: count }, (_, i) => ({ chat_id: i + 1 }));
+  const c = {
+    env: {
+      DB: {
+        prepare: () => ({
+          bind: (_cvss: number, after: number, limit: number) => ({
+            all: async () => ({ results: chats.filter((r) => r.chat_id > after).slice(0, limit) }),
+          }),
+        }),
+      },
+    },
+    api: { sendMessage: async (p: { chat_id: number }) => (send(p.chat_id), sent.push(p.chat_id)) },
+    enqueue: async (_name: string, input: { cursor?: number }, opts?: { delay?: number }) => void queued.push({ input, delay: opts?.delay }),
+  } as unknown as TaskContext;
+  return { c, sent, queued };
+}
+
+const advisory = { id: 'CVE-2026-0003', title: 'RCE', source: 'cisa-kev', cvss: 9.8, url: 'https://nvd.nist.gov/' };
+
+test('rce-watch: alerts go out in batches of 25 until every chat has one', async () => {
+  const { c, sent, queued } = alertContext(60);
+  await sendAlert(advisory, c);
+  for (let i = 0; i < queued.length; i++) await sendAlert(queued[i]!.input, c);
+  assert.equal(queued.length, 2);
+  assert.deepEqual(sent, Array.from({ length: 60 }, (_, i) => i + 1));
+});
+
+test('rce-watch: flood control continues from the same chat after the wait', async () => {
+  let refused = false;
+  const { c, sent, queued } = alertContext(3, (chatId) => {
+    if (chatId === 2 && !refused) {
+      refused = true;
+      throw new TelegramError('sendMessage', 429, 'Too Many Requests', 7);
+    }
+  });
+  await sendAlert(advisory, c);
+  assert.equal(queued[0]!.delay, 7);
+  await sendAlert(queued[0]!.input, c);
+  assert.deepEqual(sent, [1, 2, 3]);
 });

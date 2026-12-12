@@ -29,6 +29,7 @@ flowchart LR
 - **SSRF:** outbound feed URLs are checked with `isPublicTarget()` and restricted to allow-listed advisory feeds.
 - **XSS / HTML injection:** external advisory titles and IDs are treated as untrusted data and escaped with `escapeHtml()`.
 - **Access control:** `/subscribe` and `/unsubscribe` are guarded with `guarded(adminOnly(), ...)`.
+- **Free-plan limits:** `notify` alerts 25 chats per run, then queues itself with a cursor; flood control waits and resumes.
 - **At-most-once delivery:** `notify` runs through Queues with `max_retries: 0` and de-duplicates advisories in KV.
 - **Minimal data:** stores only subscribed `chat_id` and `min_cvss`; `/forget` deletes any matching user subscription row.
 
