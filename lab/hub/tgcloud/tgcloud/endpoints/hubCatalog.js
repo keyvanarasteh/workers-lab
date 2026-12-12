@@ -1,10 +1,10 @@
-const CSP_HEADER = "default-src 'self'; script-src 'self' https://telegram.org; frame-ancestors https://web.telegram.org";
+import { listTasks, requestRefresh, watchedHandle } from '../lib/catalog.js';
 
-export async function hubCatalog(_req, ctx) {
-  const items = (await ctx.kv?.get('hub:catalog', 'json')) ?? [];
+export default async function (input, ctx) {
+  const items = await listTasks();
+  if (!items.length) await requestRefresh();
   return {
-    status: 200,
-    headers: { 'content-type': 'application/json', 'content-security-policy': CSP_HEADER },
-    body: JSON.stringify({ ok: true, items }),
+    github: await watchedHandle(ctx.initData.user.id),
+    items: items.map(({ id, course, title, status, github }) => ({ id, course, title, status, github })),
   };
 }

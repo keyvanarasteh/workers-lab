@@ -1,21 +1,16 @@
 import { escapeHtml } from './format.js';
 
-export function privacyText(moduleLines = []) {
-  const lines = [
+export function privacyText(lines = []) {
+  return [
     '<b>Privacy</b>',
-    '• Core profile: Telegram user ID, username, first name, and language.',
-    ...moduleLines.map((l) => `• ${escapeHtml(l)}`),
+    ...(lines.length ? lines : ['This bot stores no personal data.']).map((l) => `• ${escapeHtml(l)}`),
+    '• A request counter per user id, kept for one minute.',
     '',
     'Send /forget to delete your stored data.',
-  ];
-  return lines.join('\n');
+  ].join('\n');
 }
 
-export async function forgetUserData(db, userId, moduleHooks = []) {
-  for (const hook of moduleHooks) {
-    await hook(db, userId);
-  }
-  if (db?.deleteUser) {
-    await db.deleteUser(userId);
-  }
+/** Each hook deletes one module's rows for this user. */
+export async function forgetUserData(userId, hooks = []) {
+  for (const hook of hooks) await hook(userId);
 }

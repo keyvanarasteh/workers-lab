@@ -11,16 +11,25 @@
 | P1 workers-engine | **done** — 29/29 tests, `scripts/test.mjs`, `scripts/setup.mjs`, Mini App, `workers-engine/README.md`, `bots/_template/workers/` dry-run green | `55545bc`, `5708853` |
 | `.github/` templates & P8 settings | **done** — PR/issue templates, CODEOWNERS, Dependabot, CI `check`, P8 `SETTINGS.md`, `.local-setup/` git-ignored | `37174ce`, `77a16e2`, `54613be` |
 | P2 rce-watch & gateway | **done** — sanitized `reference/rce-watch/` & `reference/gateway/`, ported `bots/rce-watch/workers/` (`WRK-00`), 42/42 tests + 3 `wrangler deploy --dry-run` green | `974b3b7` |
-| P3 workers-engine-tgcloud | **done** — `workers-engine-tgcloud/`, `bots/_template/tgcloud/`, `bots/rce-watch/tgcloud/`, 51/51 tests green | `e852931` |
+| P3 workers-engine-tgcloud | **done, rewritten 12.12** against the official Serverless SDK (the first version could not have run on Telegram): shared `lib/` + test fakes, template, `rce-watch` and hub twins, platform checks in `validate`; not yet pushed to a bot | `e852931`, then `fix/tgcloud-real-sdk` |
 | P4 Schemas, scripts, CI | **done** — `schema/`, `reservations/`, `scripts/{validate,scan-secrets,changed-bots,engine-guard,catalog,new-bot}.mjs`, `catalog.json`, workflows | `66503ad` |
 | P5 Tasks + briefs | **done** — `tasks/tasks.json` (51 tasks) → `tasks/TASKS.md`, `CONTRIBUTING.md` Turkish briefs + 40-pt rubrics | `f36afb2` |
 | P6 Knowledge pages | **done** — `knowledge/00-overview.md` … `09-pentest-scope.md` + `README.md` | `ef8b8b2` |
 | P7 Final secret scan | **done** — `scan-secrets` + full `git log -p --all` clean (0 tokens, 0 private refs) | `6bafe3c` |
 | P8 Public repo & branch protection | **done** — `keyvanarasteh/workers-lab` live, About/topics & `master` protection applied | `e02f608` |
 | P9 Lesson site (`teaching/invisibles/`) | **done** — obfuscated Astro build merged via `keyvanarasteh/keyvanarasteh.github.io#5` | `1b49bd3` (pages repo) |
-| P10 Lab infrastructure (`lab/`) | **Workers hub live** on `workers.qrofessor.com` with GitHub webhook and browser sign-in code (64/64 tests); **remaining:** Cloudflare Access, BotFather settings, second-bot `tgcloud push` | `f42dc1e`, PRs #4–#6 |
+| P10 Lab infrastructure (`lab/`) | **Workers hub live** on `workers.qrofessor.com` with GitHub webhook, Cloudflare Access and BotFather settings; **remaining:** second-bot `tgcloud push`, a real PIN sign-in test, launch | `f42dc1e`, PRs #4–#9 |
 
 What stage 1 delivered: `createWorker` / `createBot` / `defineModule`; the built-in `basics` module (generated `/help`, new `/privacy` and `/forget`); the optional `reminders` module as the in-engine example of the whole contract; admin routes behind `ADMIN_TOKEN`; PIN sign-in through a verified Access JWT; `allowed_updates` computed from the bot; SSRF guard `isPublicTarget`; merged schema `0001_engine.sql`. History holds no private names (checked with grep over `git log -p`).
+
+### Done beyond the original phases (12.12)
+
+- [x] Hub fixes after the first deploy: KV writes, logs, Mini App, Telegram and email PIN sign-in (PRs #5, #6).
+- [x] Menu button title from `MENU_BUTTON_TEXT` (PR #8).
+- [x] Cloudflare free-plan limits researched and documented (`knowledge/10`, `lat.md/limits.md`).
+- [x] Usage report `npm run usage`: quotas, CPU per Worker and Zero Trust seats with warnings; run by hand, nothing schedules it (PR #9).
+- [x] Telegram Serverless limits documented (`knowledge/11`); unpublished quotas are marked as such.
+- [ ] Open: split the `rce-watch` Workers alert task into batches (the serverless one already is); check that the catalog workflow can update `catalog.json` on protected `master` (the serverless hub reads that file).
 
 ## 1. What workers-lab is
 
@@ -102,7 +111,7 @@ The engine's `build` step wires the student's module next to the built-ins: the 
 
 ### Telegram Serverless (tgcloud) flavour
 
-`workers-engine-tgcloud/`: the same module idea on Telegram's own infrastructure (`tgcloud/handlers`, `endpoints`, `tasks`, `schema.js`, `npx tgcloud push / migrate / run`). Built from Telegram's Serverless documentation and the course's controller drafts, with the Mini App CSP headers and a `getProfile` endpoint. It gets plain-JS `lib/` helpers that match the core (escape, keyboard, validate, rate limit on the SDK's KV, admin allow-list, `/privacy`). tgcloud is new (changelog Oct and Dec 2026). Because it is **half of the grade**, it is **checked live before students are pointed at it** (P3 has a live test step) and gets the same template quality as the Workers engine: `npm run new-bot` creates both halves.
+`workers-engine-tgcloud/`: the shared library (`createBot` with `/help`, `/privacy`, `/forget`; escape, keyboard, validate, rate limit on `cache`, admin ids in `kv`) and in-memory fakes of the SDK for tests. Telegram deploys only what is inside a project's `tgcloud/`, so the library is copied into `tgcloud/lib/engine/` (`npm run sync-tgcloud`, checked by `validate`). The example to copy is `bots/_template/tgcloud/`: a `table()` schema, a scheduled cleanup, an endpoint and a Mini App. There are no secrets or environment variables, and `tgcloud.jsonc` holds only `static` and `schedules`. Guide: `knowledge/06-tgcloud.md`; limits: `knowledge/11`. It is half of the grade, so it is **checked live before students are pointed at it** (needs a second bot).
 
 ## 4. Repository layout (target)
 
@@ -254,8 +263,8 @@ Every row is a **module** on the engine.
   - PR #5: survives the KV daily write quota, stored logs, free plan limits (`knowledge/10-cloudflare-free-limits.md`).
   - PR #6: the Mini App loads; Telegram Login Widget and email PIN sign-in in a browser (PIN button appears once Access is set up).
 - [x] **GitHub webhook (I6):** `pull_request`, `check_suite`, `push` → `/m/hub/github`, test delivery 200.
-- [ ] **Cloudflare Access (I4):** application on `/tg/auth/pin` (school domains) and on `/admin` (instructor), seat expiration, then `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` on the Worker.
-- [ ] **BotFather:** Main App and Menu Button `…/tg/app/`, Login Widget URL `https://workers.qrofessor.com` (not OpenID Connect), privacy policy, launch screen, direct link.
+- [x] **Cloudflare Access (I4):** application on `/tg/auth/pin` (school domains) and on `/admin` (instructor), seat expiration, then `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` on the Worker. — done 12.12, with a service token for setup; seat expiration not set yet, a real PIN sign-in not yet tested.
+- [x] **BotFather:** Main App and Menu Button `…/tg/app/`, Login Widget URL `https://workers.qrofessor.com` (not OpenID Connect), privacy policy, launch screen, direct link. — done 12.12 (privacy policy URL not confirmed).
 - [ ] **tgcloud twin (I5):** `tgcloud push` with a second bot token; check it for the gaps fixed in the Workers hub.
 - [ ] **Launch:** `os-lab` group topics and the matching link in `os-lab`, open the group, Restrict bot usage OFF.
 
@@ -403,3 +412,20 @@ lab/
 | D12 | Commit the hub's KV/D1/Queue ids and bot username in `lab/`? | **Yes**: they are identifiers, not secrets, and make the deploy reproducible; tokens stay secrets |
 | D13 | One group for both courses, or one per course? | **One "workers-lab" group** with course tags in messages; BGT207 and MYO062 groups get a pinned link to it |
 | D14 | Is the hub part of the 17.12 deadline? | **Code ready by 17.12** (with placeholders); going live depends on I1–I7 from the instructor |
+
+## 15. Later (after the deadline, not started)
+
+### Usage monitor in a workers-lab admin panel, with contributor accounts
+
+Today: `npm run usage` reads one account from a terminal. Later: an admin panel on the workers-lab deployment.
+
+- [ ] **Admin panel:** show the usage report (`scripts/lib/cf-usage.mjs`) with `ok` / `warn` / `critical` / `unknown`, behind Cloudflare Access.
+- [ ] **Own accounts:** a contributor signs in and adds their Cloudflare account id and a **narrow, read-only** API token to watch their own quotas. Tokens are encrypted at rest (AES-GCM, key in a Worker secret), never shown again, never logged, deletable by the owner, removed by `/forget`.
+- [ ] **Optional sharing:** a contributor may offer part of their free quota or resources to workers-lab, to raise what the lab can do. Off by default; a separate token with only the permissions that the shared resource needs; never a full-access or management token.
+- [ ] **Sharing rules:** per contributor: which resources, daily cap or percentage, time window, what it may be used for, pause and revoke at any time, and an audit log of every use. The owner's own use has priority; the lab stops at the cap.
+
+To settle before building:
+
+- Whether Cloudflare's terms allow using other people's accounts to add up free-plan quotas. If not, sharing is limited to what the terms allow or is dropped.
+- Consent and data protection (KVKK) for stored tokens. Sharing never affects a grade.
+- Who is responsible when shared quota runs out or is abused, and how a leaked token is revoked.

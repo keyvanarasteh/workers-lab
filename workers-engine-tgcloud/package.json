@@ -1,13 +1,7 @@
 {
   "name": "@workers-lab/engine-tgcloud",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Telegram Serverless (tgcloud) engine layout, plain-JS safety helpers, Mini App CSP, and privacy/forget handlers.",
-  "scripts": {
-    "push": "npx tgcloud push",
-    "migrate": "npx tgcloud migrate",
-    "status": "npx tgcloud status",
-    "diff": "npx tgcloud diff"
-  }
+  "description": "Shared tgcloud library (copied into each bot's tgcloud/lib/engine/) and test fakes for the Telegram Serverless SDK."
 }

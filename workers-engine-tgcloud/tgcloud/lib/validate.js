@@ -1,36 +1,33 @@
-export class InputError extends Error {
+/** An error whose message is safe to show to the user. The router replies with it. */
+export class UserError extends Error {
   constructor(message) {
     super(message);
-    this.name = 'InputError';
+    this.name = 'UserError';
   }
 }
 
 export function requireText(raw, minLen = 1, maxLen = 500, label = 'Input') {
   const s = String(raw ?? '').trim();
   if (s.length < minLen || s.length > maxLen) {
-    throw new InputError(`${label} must be ${minLen}–${maxLen} characters.`);
+    throw new UserError(`${label} must be ${minLen}–${maxLen} characters.`);
   }
   return s;
 }
 
+/** http(s) with a plain host name; no user info. A regex, because Serverless documents no URL class. */
 export function requireUrl(raw) {
   const s = String(raw ?? '').trim();
-  let u;
-  try {
-    u = new URL(s);
-  } catch {
-    throw new InputError('Invalid URL.');
+  if (!/^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?([/?#]\S*)?$/.test(s)) {
+    throw new UserError('Send a http or https URL.');
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') {
-    throw new InputError('URL must use http or https.');
-  }
-  return u.toString();
+  return s;
 }
 
 export function requireInt(raw, min, max, label = 'Number') {
-  const n = Number(String(raw ?? '').trim());
-  if (!Number.isInteger(n) || n < min || n > max) {
-    throw new InputError(`${label} must be an integer between ${min} and ${max}.`);
+  const s = String(raw ?? '').trim();
+  const n = Number(s);
+  if (!s || !Number.isInteger(n) || n < min || n > max) {
+    throw new UserError(`${label} must be an integer between ${min} and ${max}.`);
   }
   return n;
 }

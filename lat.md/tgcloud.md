@@ -1,27 +1,37 @@
 # Telegram Serverless (tgcloud)
 
-`workers-engine-tgcloud` is the Telegram Serverless twin of [[engine]], giving
-students the same module structure and safety helpers on `tgcloud`.
+The Telegram Serverless half of a bot: a separate runtime from [[engine]], with a shared library and its own checks.
 
-## Planned layout
+## Runtime
 
-The engine follows `@tgcloud/bot` conventions and adds shared plain-JS safety helpers.
+Modules import only `sdk` and files inside `tgcloud/`; there are no npm packages, secrets or environment variables.
 
-- `tgcloud/handlers/` — command, callback and message entry points.
-- `tgcloud/endpoints/` — Mini App HTTP endpoints including `getProfile`.
-- `tgcloud/tasks/` — queued and scheduled background jobs.
-- `tgcloud/lib/` — plain-JS helpers matching core utilities (HTML escaping,
-  64-byte keyboard validation, input validators, KV rate limiting, admin
-  allow-lists, `/privacy` and `/forget`).
-- `tgcloud/schema.js` and `tgcloud.jsonc` — storage schema and project config.
+Handlers receive the update payload, endpoints receive init data the platform already verified, and tasks run at
+most once. `tgcloud.jsonc` holds only `static` and `schedules`. See [[limits#Free Plan Limits#Telegram Serverless]].
 
-## CLI and credentials
+## Shared library
 
-Projects are managed with `@tgcloud/cli` (`npx tgcloud login`, `push`,
-`migrate`, `run`, `status`, `diff`). Credentials live in `.tgcloud/credentials`
-or `TGCLOUD_TOKEN` and are never committed.
+`workers-engine-tgcloud/tgcloud/lib/` is copied into every project's `tgcloud/lib/engine/`, because nothing outside `tgcloud/` is deployed.
 
-## Dual-bot constraint
+`createBot` adds `/help`, `/privacy`, `/forget`, a rate limit on the atomic `cache.incr` and HTML-escaped error
+replies. `requireAdmin` reads ids from `kv`, closed until the owner runs the `setup` task with the CLI.
 
-Telegram Serverless and Cloudflare Workers must use two distinct BotFather
-tokens because Telegram allows only one webhook per bot.
+## Projects
+
+`bots/_template/tgcloud/` shows a table, a scheduled cleanup, an endpoint and a Mini App.
+
+`rce-watch` polls the CISA KEV feed every 12 hours and alerts subscribed chats in batches of 25, queueing itself
+for the next batch and after a flood wait. The hub twin is described in [[lab-hub]].
+
+## Checks and tests
+
+`npm run validate` rejects unknown config keys, imports that would not deploy and stale library copies.
+
+Tests run the real modules against in-memory fakes of `sdk` and `sdk/db`; they cover only the calls used here, so
+`npx tgcloud run` against a bot is still the real test. Nothing is deployed from CI.
+
+## Credentials
+
+`npx tgcloud login` stores the CLI access token in `.tgcloud/`, which is git-ignored.
+
+Telegram allows one webhook per bot, so this half needs a second bot, separate from the Workers one.

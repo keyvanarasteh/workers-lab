@@ -1,7 +1,21 @@
+// The project config has only two blocks: "static" and "schedules".
 {
-  "name": "workers-lab-hub-tgcloud",
-  "entry": "tgcloud",
-  "schedules": [
-    { "cron": "0 */6 * * *", "task": "refreshCatalog" }
-  ]
+  "$schema": "../../../node_modules/@tgcloud/cli/schema/tgcloud.json",
+  // The Mini App, served at https://app<app_id>.tgcloud.ai/
+  "static": {
+    "source": "app",
+    "headers": [
+      {
+        "path": "/*",
+        "set": {
+          "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; base-uri 'none'; form-action 'none'",
+          "Referrer-Policy": "no-referrer"
+        }
+      }
+    ]
+  },
+  // Always UTC.
+  "schedules": {
+    "refresh-catalog": { "task": "refreshCatalog", "cron": "0 */6 * * *" }
+  }
 }

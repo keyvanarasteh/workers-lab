@@ -1,15 +1,15 @@
-export const schema = {
-  hub_catalog: {
-    id: 'TEXT PRIMARY KEY',
-    course: 'TEXT NOT NULL',
-    title: 'TEXT NOT NULL',
-    status: 'TEXT NOT NULL',
-    github: 'TEXT',
-    updated_at: 'INTEGER NOT NULL',
-  },
-  hub_watches: {
-    user_id: 'INTEGER PRIMARY KEY',
-    github_handle: 'TEXT NOT NULL',
-    updated_at: 'INTEGER NOT NULL',
-  },
-};
+import { table, integer, text } from 'sdk/db';
+
+export const hubTasks = table('hub_tasks', {
+  id: text('id').primaryKey(),
+  course: text('course').notNull(),
+  title: text('title').notNull(),
+  goal: text('goal').notNull(),
+  status: text('status').notNull(),
+  github: text('github'),
+});
+
+export const hubWatches = table('hub_watches', {
+  userId: integer('user_id').primaryKey(),
+  githubHandle: text('github_handle').notNull(),
+});

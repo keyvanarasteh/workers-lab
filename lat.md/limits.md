@@ -25,3 +25,10 @@ The hub uses one cron trigger, see [[lab-hub#Lab Hub#One cron]].
 `scripts/lib/cf-usage.mjs` compares the account's analytics with these limits; `npm run usage` prints it, and nothing schedules it.
 
 A value that cannot be read is `unknown`, never `ok`. A daily quota also warns when today's pace would pass it before 00:00 UTC.
+
+## Telegram Serverless
+
+Telegram publishes per-call limits but no CPU, storage or daily quotas; the table is in `knowledge/11-telegram-serverless-limits.md`.
+
+The ones that shape code: tasks run at most once, up to 24 hours ahead and 10 per run; `kv` values up to 64 KB;
+`fetch` responses up to 30 MB; no secrets.

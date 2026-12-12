@@ -1,14 +1,20 @@
-export async function refreshCatalog(ctx) {
-  const url = ctx.env?.CATALOG_URL ?? 'https://raw.githubusercontent.com/keyvanarasteh/workers-lab/master/catalog.json';
+import { db, fetch } from 'sdk';
+import { hubTasks } from '../schema.js';
+import { CATALOG_URL, TASKS_URL, mergeCatalog } from '../lib/catalog.js';
+
+async function getJson(url) {
   const res = await fetch(url, { headers: { 'user-agent': 'workers-lab-hub-tgcloud' } });
-  if (!res.ok) return { ok: false, status: res.status };
-  const data = await res.json();
-  const bots = Array.isArray(data.bots) ? data.bots : [];
-  const reservations = Array.isArray(data.reservations) ? data.reservations : [];
-  const items = [
-    ...bots.map((b) => ({ id: b.id, title: b.name, course: b.course, status: 'done', github: b.author?.github })),
-    ...reservations.map((r) => ({ id: r.id, title: r.slug ?? r.id, course: r.course ?? 'BGT207', status: r.status, github: r.github })),
-  ];
-  await ctx.kv?.put('hub:catalog', JSON.stringify(items), { expirationTtl: 86400 });
-  return { ok: true, count: items.length };
+  if (!res.ok) throw new Error(`${res.status} for ${url}`);
+  return res.json();
+}
+
+/** A failed download throws before anything is deleted, so the old copy stays. */
+export default async function () {
+  const rows = mergeCatalog(await getJson(TASKS_URL), await getJson(CATALOG_URL));
+  if (!rows.length) return console.warn('empty task list, keeping the old catalog');
+  await db.delete(hubTasks).run();
+  // One insert is capped by SQLite's variable limit, so write in chunks.
+  for (let i = 0; i < rows.length; i += 20) {
+    await db.insert(hubTasks).values(rows.slice(i, i + 20)).run();
+  }
 }

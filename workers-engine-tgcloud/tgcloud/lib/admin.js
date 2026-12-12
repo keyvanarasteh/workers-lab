@@ -1,26 +1,21 @@
+import { kv } from 'sdk';
+import { UserError } from './validate.js';
+
 /**
- * Parse comma-separated ADMIN_CHAT_IDS and check whether a userId is an admin.
- * Empty ADMIN_CHAT_IDS = closed to everyone (fail closed).
+ * Serverless has no environment variables or secrets, so admin ids live in `kv`.
+ * Only `tasks/setup.js` writes them, and only the owner of the CLI token can run it.
  */
-export function adminIds(raw) {
-  return new Set(
-    String(raw ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => /^\d+$/.test(s))
-      .map(Number),
-  );
+export const ADMIN_KEY = 'admin:ids';
+
+export function normalizeIds(list) {
+  return Array.isArray(list) ? list.filter((n) => Number.isSafeInteger(n) && n > 0) : [];
 }
 
-export function isAdmin(userId, rawAdminIds) {
-  if (typeof userId !== 'number') return false;
-  return adminIds(rawAdminIds).has(userId);
+/** No stored list = closed to everyone (fail closed). */
+export async function isAdmin(userId) {
+  return normalizeIds(await kv.get(ADMIN_KEY)).includes(userId);
 }
 
-export function requireAdminChat(userId, rawAdminIds) {
-  if (!isAdmin(userId, rawAdminIds)) {
-    const err = new Error('Admins only.');
-    err.status = 403;
-    throw err;
-  }
+export async function requireAdmin(userId) {
+  if (!(await isAdmin(userId))) throw new UserError('Admins only.');
 }

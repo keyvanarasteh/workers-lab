@@ -4,7 +4,9 @@
   "type": "module",
   "description": "BGT207 final project lab: a ready Telegram bot engine on Cloudflare Workers and Telegram Serverless; students add their idea as a module and open a pull request.",
   "license": "Apache-2.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "workspaces": [
     "workers-engine",
     "workers-engine-tgcloud",
@@ -24,10 +26,12 @@
     "catalog": "node scripts/catalog.mjs",
     "tasks": "node scripts/tasks.mjs",
     "new-bot": "node scripts/new-bot.mjs",
+    "sync-tgcloud": "node scripts/sync-tgcloud.mjs",
     "check": "npm run typecheck && npm test && npm run validate && npm run scan-secrets"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261209.1",
+    "@tgcloud/cli": "0.3.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "wrangler": "^4.173.1"

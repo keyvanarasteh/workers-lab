@@ -7,7 +7,9 @@ workers-lab is the BGT207 (Güvenlik Duvarı Çözümleri) final-project lab. Th
 ## Layout in one breath
 
 - `workers-engine/` — the Telegram bot engine on Cloudflare Workers. Bot-agnostic. Students do not edit it.
-- `workers-engine-tgcloud/` — the same engine idea on Telegram Serverless (`tgcloud`). Students do not edit it.
+- `workers-engine-tgcloud/` — the shared library and test fakes for Telegram Serverless (`tgcloud`). Students do not edit
+  it. It is copied into each project's `tgcloud/lib/engine/` (`npm run sync-tgcloud`); never edit a copy. Telegram
+  Serverless is not a Worker: only `sdk` and files inside `tgcloud/` can be imported, and there are no secrets.
 - `bots/<slug>/workers/` and `bots/<slug>/tgcloud/` — one student idea, both platforms (20 + 20 points).
 - `reference/` — the instructor's reference workers, sanitized. `bots/rce-watch/` is the example submission.
 - `schema/`, `reservations/`, `tasks/`, `scripts/`, `knowledge/` — contracts, claims, the task catalog, checks, reading.

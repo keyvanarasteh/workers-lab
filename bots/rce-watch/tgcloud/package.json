@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "push": "npx tgcloud push",
-    "migrate": "npx tgcloud migrate",
-    "status": "npx tgcloud status",
-    "diff": "npx tgcloud diff"
+    "login": "tgcloud login",
+    "push": "tgcloud push",
+    "migrate": "tgcloud migrate",
+    "status": "tgcloud status",
+    "diff": "tgcloud diff"
   }
 }

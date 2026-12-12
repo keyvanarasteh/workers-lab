@@ -1,19 +1,20 @@
-export async function pollKev(ctx) {
-  const url = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
-  const res = await fetch(url, { headers: { 'user-agent': 'workers-lab-rce-watch-tgcloud/1.0' } });
-  if (!res.ok) return { fetched: 0 };
-  const data = await res.json();
-  const items = (data.vulnerabilities ?? [])
-    .filter((v) => /\b(remote\s+code\s+execution|rce|command\s+injection)\b/i.test(`${v.vulnerabilityName ?? ''} ${v.shortDescription ?? ''}`))
-    .slice(0, 15)
-    .map((v) => ({
-      id: v.cveID,
-      title: String(v.vulnerabilityName ?? v.cveID).slice(0, 180),
-      source: 'cisa-kev',
-      cvss: 9.8,
-    }));
-  if (items.length && ctx.kv) {
-    await ctx.kv.put('rce:latest', JSON.stringify(items), { expirationTtl: 30 * 86400 });
+import { db, fetch, tasks } from 'sdk';
+import { eq } from 'sdk/db';
+import { advisories } from '../schema.js';
+import { KEV_URL, parseKev } from '../lib/feed.js';
+
+export default async function () {
+  const res = await fetch(KEV_URL, { headers: { 'user-agent': 'workers-lab-rce-watch-tgcloud/1.0' } });
+  if (!res.ok) return console.warn('KEV feed answered', res.status);
+  const items = parseKev(await res.json());
+
+  // The first run only fills the table: nobody wants the whole backlog as alerts.
+  const firstRun = (await db.$count(advisories)) === 0;
+  const fresh = [];
+  for (const item of items) {
+    if (await db.select().from(advisories).where(eq(advisories.id, item.id)).get()) continue;
+    await db.insert(advisories).values(item).run();
+    fresh.push(item.id);
   }
-  return { fetched: items.length };
+  if (fresh.length && !firstRun) await tasks.enqueue('notify', { ids: fresh });
 }

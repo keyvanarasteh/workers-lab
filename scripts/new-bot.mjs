@@ -46,7 +46,6 @@ for (const [relPath, from, to] of [
   ['workers/package.json', '@workers-lab/bot-template-workers', `@workers-lab/${slug}-workers`],
   ['tgcloud/package.json', '@workers-lab/bot-template-tgcloud', `@workers-lab/${slug}-tgcloud`],
   ['workers/wrangler.jsonc', 'workers-lab-template', `workers-lab-${slug}`],
-  ['tgcloud/tgcloud.jsonc', 'workers-lab-template', `workers-lab-${slug}`],
 ]) {
   const p = join(targetDir, relPath);
   if (existsSync(p)) {
@@ -115,7 +114,10 @@ npm run dev
 
 # tgcloud
 cd bots/${slug}/tgcloud
+npx tgcloud login
 npx tgcloud push
+npx tgcloud migrate
+npx tgcloud run tasks/setup '{ adminIds: [YOUR_TELEGRAM_ID] }'
 \`\`\`
 
 ## Limits

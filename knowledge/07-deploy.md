@@ -40,14 +40,19 @@ ADMIN_TOKEN=<your-admin-token> WORKER_URL=https://<your-worker>.workers.dev npm 
 
 ## 3. Deploy Telegram Serverless (`tgcloud`)
 
-Use a **second BotFather token** for `tgcloud`:
+Use a **second bot** for `tgcloud`, turn on **Serverless** for it in `@BotFather`, and take its CLI access token
+(Serverless → CLI Access). Run `npm install` at the repository root first.
 
 ```sh
 cd bots/<slug>/tgcloud
 npx tgcloud login
 npx tgcloud push
+npx tgcloud migrate
+npx tgcloud run tasks/setup '{ adminIds: [YOUR_TELEGRAM_ID], appUrl: "https://app<app_id>.tgcloud.ai/" }'
 npx tgcloud status
 ```
+
+`push` prints the Mini App address and manages the webhook. Details: [06](06-tgcloud.md).
 
 ## 4. Proof Video Checklist (3–5 minutes, unlisted YouTube or Drive)
 

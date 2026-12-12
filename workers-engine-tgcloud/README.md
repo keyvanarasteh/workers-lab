@@ -1,19 +1,11 @@
 # @workers-lab/engine-tgcloud
 
-Telegram Serverless (`tgcloud`) layout and plain-JS safety helpers matching
-`@workers-lab/engine`.
+Shared library and test fakes for the Telegram Serverless half of a bot. Guide: `knowledge/06-tgcloud.md`.
 
-## Layout
+- `tgcloud/lib/` — `bot.js` (command router with `/help`, `/privacy`, `/forget`), `setup.js`, `admin.js`,
+  `ratelimit.js`, `keyboard.js`, `format.js`, `validate.js`, `privacy.js`.
+- `testing/` — in-memory `sdk` and `sdk/db` for `node --test`.
 
-- `tgcloud/handlers/` — `message.js` (`/start`, `/help`, `/privacy`, `/forget`, rate limit) and `callback_query.js`.
-- `tgcloud/endpoints/` — `getProfile.js` and `MINI_APP_CSP`.
-- `tgcloud/tasks/` — `cleanup.js` scheduled/queued retention task.
-- `tgcloud/lib/` — `format.js` (`escapeHtml`, `chunkText`), `keyboard.js` (64-byte `callback_data` check), `validate.js`, `ratelimit.js`, `admin.js` (fail-closed `ADMIN_CHAT_IDS`), `privacy.js`.
-- `tgcloud/schema.js` & `tgcloud.jsonc` — storage schema and project config.
-
-## CLI & credentials
-
-Manage projects with `@tgcloud/cli` (`npx tgcloud login`, `push`, `migrate`, `run`, `status`, `diff`).
-Credentials live in `.tgcloud/credentials` (git-ignored) or `TGCLOUD_TOKEN` and must **never** be committed.
-
-> **Dual-bot rule:** Telegram allows only one webhook per bot. Always use a **separate** BotFather token for `tgcloud` (different from your Cloudflare Workers bot).
+Telegram deploys only what is inside a project's `tgcloud/`, so `npm run sync-tgcloud` copies `tgcloud/lib/` into
+every project's `tgcloud/lib/engine/`, and `npm run validate` fails when a copy differs. The full example to copy
+is `bots/_template/tgcloud/`.

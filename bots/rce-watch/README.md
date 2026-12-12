@@ -32,6 +32,13 @@ flowchart LR
 - **At-most-once delivery:** `notify` runs through Queues with `max_retries: 0` and de-duplicates advisories in KV.
 - **Minimal data:** stores only subscribed `chat_id` and `min_cvss`; `/forget` deletes any matching user subscription row.
 
+## Telegram Serverless half (`tgcloud/`)
+
+The same commands on Telegram's infrastructure: tables instead of D1 and KV, a `pollKev` task every 12 hours, a
+`notify` task that sends in batches of 25, a `latest` endpoint and a Mini App. The first poll only fills the table,
+so subscribers get new entries, not the backlog. Stores subscribed chat ids, their threshold and the public
+advisories. Deploy with a second bot: see [knowledge/06-tgcloud.md](../../knowledge/06-tgcloud.md).
+
 ## Run & deploy
 
 ```sh

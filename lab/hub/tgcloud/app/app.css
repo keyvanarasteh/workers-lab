@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; }
+body {
+  margin: 0 auto;
+  max-width: 760px;
+  padding: 1rem;
+  font-family: system-ui, sans-serif;
+  background: var(--tg-theme-bg-color, Canvas);
+  color: var(--tg-theme-text-color, CanvasText);
+}
+ul { list-style: none; padding: 0; }
+li { padding: 0.5rem 0; border-bottom: 1px solid var(--tg-theme-hint-color, GrayText); }

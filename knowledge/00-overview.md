@@ -3,7 +3,7 @@
 `workers-lab` is a serverless security bot laboratory built on two platforms:
 
 - **Cloudflare Workers** (`workers-engine/`, TypeScript + D1 + KV + Queues + Cron)
-- **Telegram Serverless** (`workers-engine-tgcloud/`, `@tgcloud/bot` + `schema.js` + scheduled/queued tasks)
+- **Telegram Serverless** (`workers-engine-tgcloud/`, `@tgcloud/cli` + `schema.js` + scheduled/queued tasks)
 
 Every submission in `bots/<slug>/` implements **one idea across both platforms** so students and contributors practice edge security, identity verification, rate limiting, and minimal data design end to end.
 

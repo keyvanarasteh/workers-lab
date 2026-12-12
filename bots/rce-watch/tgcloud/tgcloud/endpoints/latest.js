@@ -1,4 +1,6 @@
-export async function latest(ctx) {
-  const raw = await ctx.kv?.get('rce:latest');
-  return { advisories: raw ? JSON.parse(raw) : [] };
+import { latestAdvisories } from '../lib/config.js';
+
+// Public feed data, but only Telegram users of this bot's Mini App can call it.
+export default async function () {
+  return { advisories: await latestAdvisories(10) };
 }

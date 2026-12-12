@@ -1,12 +1,21 @@
+// The project config has only two blocks: "static" and "schedules".
 {
-  "name": "workers-lab-template-tgcloud",
-  "compatibility_date": "2026-12-01",
-  "bot_username": "REPLACE_WITH_TGCLOUD_BOT_USERNAME",
-  "handlers": "tgcloud/handlers",
-  "endpoints": "tgcloud/endpoints",
-  "tasks": "tgcloud/tasks",
-  "schema": "tgcloud/schema.js",
-  "vars": {
-    "ADMIN_CHAT_IDS": ""
+  "$schema": "../../../node_modules/@tgcloud/cli/schema/tgcloud.json",
+  // The Mini App, served at https://app<app_id>.tgcloud.ai/
+  "static": {
+    "source": "app",
+    "headers": [
+      {
+        "path": "/*",
+        "set": {
+          "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; base-uri 'none'; form-action 'none'",
+          "Referrer-Policy": "no-referrer"
+        }
+      }
+    ]
+  },
+  // Always UTC.
+  "schedules": {
+    "cleanup": { "task": "cleanup", "cron": "15 3 * * *" }
   }
 }

@@ -20,7 +20,7 @@ Using two separate BotFather tokens keeps the two webhooks independent.
 Top-level directories separate the immutable engines from student bots, references, schemas and lab infrastructure.
 
 - `workers-engine/` — bot-agnostic Cloudflare Workers engine (students do not edit).
-- `workers-engine-tgcloud/` — Telegram Serverless engine and helpers (planned).
+- `workers-engine-tgcloud/` — shared Telegram Serverless library and test fakes.
 - `bots/<slug>/` — student submissions (`workers/` + `tgcloud/` + `bot.json` + `README.md`).
 - `reference/` — sanitized reference Workers such as `rce-watch` and `gateway`.
 - `lab/` — instructor-owned lab hub (`workers.qrofessor.com`).

@@ -1,12 +1,13 @@
+import { cache } from 'sdk';
+
 /**
- * Fixed-window rate limiter on tgcloud KV (or any { get, put } store).
- * Fails closed if the store throws.
+ * Fixed-window rate limiter on the atomic `cache.incr`. `cache` may drop a value when it is full,
+ * which resets a window early; a refusal by the store blocks the request (fail closed).
  */
-export async function rateLimit(kv, key, limit = 20, windowSec = 60) {
-  const win = Math.floor(Date.now() / 1000 / windowSec);
-  const fullKey = `rl:${key}:${win}`;
-  const current = Number((await kv.get(fullKey)) ?? 0);
-  if (current >= limit) return false;
-  await kv.put(fullKey, String(current + 1), { expirationTtl: windowSec * 2 });
-  return true;
+export async function rateLimit(key, limit = 20, windowSec = 60) {
+  try {
+    return (await cache.incr(`rl:${key}`, 1, { ttl: windowSec })) <= limit;
+  } catch {
+    return false;
+  }
 }

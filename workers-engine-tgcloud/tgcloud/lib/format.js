@@ -10,13 +10,18 @@ export function escapeHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
-/**
- * Split a long message into Telegram-safe chunks (default <= 4000 chars).
- */
-export function chunkText(text, maxLen = 4000) {
-  const s = String(text ?? '');
-  if (s.length <= maxLen) return [s];
+/** Join lines into messages of at most `maxLen` characters, never cutting a line (so never a tag). */
+export function chunkLines(lines, maxLen = 4000) {
   const out = [];
-  for (let i = 0; i < s.length; i += maxLen) out.push(s.slice(i, i + maxLen));
+  let chunk = '';
+  for (const line of lines) {
+    if (chunk && chunk.length + line.length + 1 > maxLen) {
+      out.push(chunk);
+      chunk = line;
+    } else {
+      chunk = chunk ? `${chunk}\n${line}` : line;
+    }
+  }
+  if (chunk) out.push(chunk);
   return out;
 }
