@@ -23,6 +23,8 @@ export interface Env {
   BOT_USERNAME: string;
   /** comma-separated Telegram user ids allowed to use admin commands such as /broadcast */
   ADMIN_CHAT_IDS: string;
+  /** title of the Mini App's menu button; `App` when unset */
+  MENU_BUTTON_TEXT?: string;
   /** Cloudflare Access team domain (e.g. myteam.cloudflareaccess.com), for PIN sign-in. Empty = PIN sign-in off. */
   ACCESS_TEAM_DOMAIN?: string;
   /** the Access application's AUD tag. Empty = PIN sign-in off. */

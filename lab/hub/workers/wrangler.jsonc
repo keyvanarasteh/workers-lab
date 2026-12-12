@@ -45,6 +45,7 @@
     "DEFAULT_LOCALE": "en",
     "PUBLIC_URL": "https://workers.qrofessor.com",
     "BOT_USERNAME": "qworkersbot",
+    "MENU_BUTTON_TEXT": "Workers Lab",
     "HUB_BOT_USERNAME": "qworkersbot",
     "HUB_BASE_URL": "https://workers.qrofessor.com",
     "GITHUB_REPO": "keyvanarasteh/workers-lab"

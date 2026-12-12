@@ -30,7 +30,7 @@ export const setupWebhook: Handler<Env> = async (_req, env) => {
   }
   await api.setMyCommands({ commands: menuFor(fallback, fallback) });
   const app = env.ASSETS ? appUrl(env) : null;
-  await api.setChatMenuButton({ menu_button: app ? { type: 'web_app', text: 'App', web_app: { url: app } } : { type: 'commands' } });
+  await api.setChatMenuButton({ menu_button: app ? { type: 'web_app', text: env.MENU_BUTTON_TEXT || 'App', web_app: { url: app } } : { type: 'commands' } });
   const me = await api.getMe();
   return json({ ok: true, bot: me.username, allowed_updates: allowed, commands: bot.commands.length, mini_app: app });
 };
