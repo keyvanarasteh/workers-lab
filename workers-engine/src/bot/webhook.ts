@@ -2,6 +2,7 @@ import { errorText, json, log, problem, readJson, safeEqual, type Handler } from
 import type { Env } from '../env';
 import { allowedUpdates, handlerFor } from '../handlers';
 import { contextFor, currentBot } from '../lib/context';
+import { claimUpdate } from '../lib/seen';
 import type { Update, UpdateType } from './types';
 
 /**
@@ -17,9 +18,7 @@ export const handleWebhook: Handler<Env> = async (req, env, ctx) => {
   const update = await readJson<Update>(req, 1_000_000);
   if (typeof update.update_id !== 'number') return problem(400, 'Not an update');
 
-  const seenKey = `upd:${update.update_id}`;
-  if (await env.CACHE.get(seenKey)) return json({ ok: true, duplicate: true });
-  ctx.waitUntil(env.CACHE.put(seenKey, '1', { expirationTtl: 86_400 }));
+  if (!(await claimUpdate(env.DB, update.update_id))) return json({ ok: true, duplicate: true });
 
   ctx.waitUntil(dispatch(update, env, ctx));
   return json({ ok: true });

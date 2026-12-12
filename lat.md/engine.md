@@ -11,7 +11,7 @@ and `scheduled` handlers for Cloudflare Workers:
 
 - `POST /tg/webhook` — handled by [[workers-engine/src/bot/webhook.ts]], which
   verifies the secret token, enforces a 1 MB body cap, de-duplicates `update_id`
-  in KV for 24 hours, and dispatches inside `waitUntil`.
+  in D1 (`seen_updates`, swept nightly), and dispatches inside `waitUntil`.
 - `POST /tg/api/:name` — Mini App endpoint dispatch via [[workers-engine/src/endpoints/index.ts#handleEndpoint]].
 - `GET /tg/app/*` and `/tg/auth/*` — Mini App shell and browser sign-in
   ([[workers-engine/src/web/app.ts]], [[workers-engine/src/web/auth.ts]]).
@@ -41,7 +41,7 @@ Asynchronous queue jobs and cron triggers fan out to built-in and module handler
 
 ## Database schema
 
-Core tables live in [[workers-engine/migrations/0001_engine.sql]]: `users`,
+Core tables live in [[workers-engine/migrations/0001_engine.sql]] (`users`,
 `profiles`, `events`, `sessions`, `counters`, `locks`, `web_sessions`,
-`web_identities` and `link_codes`. Modules add their own prefixed migrations
-starting from `0100_`.
+`web_identities`, `link_codes`) and [[workers-engine/migrations/0002_seen_updates.sql]]
+(`seen_updates`). Modules add their own prefixed migrations starting from `0100_`.
