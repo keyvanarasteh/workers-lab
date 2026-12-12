@@ -44,6 +44,14 @@ test('hub catalog never shows a task as free when GitHub cannot be read', async 
   assert.equal(items.some((i) => i.status === 'available'), false);
 });
 
+test('hub catalog still answers when the KV write quota is used up', async () => {
+  const kv = fakeKv();
+  kv.put = async () => { throw new Error('KV put() limit exceeded for the day.'); };
+  const { live, items } = await withFetch(github, () => loadCatalog({ CACHE: kv }));
+  assert.equal(live, true);
+  assert.equal(items.find((i) => i.id === 'WRK-01')?.status, 'reserved');
+});
+
 test('/tasks sends all 51 ids and /status finds the reservation', async () => {
   const bot = createBot([basics, hubModule, hubRceWatch]);
   const { core, api } = fakeCore({ CACHE: fakeKv() });

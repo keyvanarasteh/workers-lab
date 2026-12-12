@@ -120,17 +120,26 @@ async function refresh(env: CatalogEnv, old: Snapshot | null): Promise<Snapshot>
   return { at: complete ? Date.now() : 0, commit, complete, files };
 }
 
+/** A failed write (the free plan stops at 1,000 KV writes a day) must not fail the command. */
+async function store(env: CatalogEnv, snap: Snapshot): Promise<void> {
+  try {
+    await env.CACHE.put(KEY, JSON.stringify(snap));
+  } catch (e) {
+    log('warn', 'reservations cache write failed', { error: errorText(e) });
+  }
+}
+
 /** `live: false` means the reservations are not (fully) known: do not present a task as free. */
 export async function loadReservations(env: CatalogEnv): Promise<{ live: boolean; list: Reservation[] }> {
   let snap = (await env.CACHE.get(KEY, 'json')) as Snapshot | null;
   if (!snap || Date.now() - snap.at >= TTL_MS) {
     try {
       snap = await refresh(env, snap);
-      await env.CACHE.put(KEY, JSON.stringify(snap));
+      await store(env, snap);
     } catch (e) {
       log('warn', 'reservations refresh failed', { error: errorText(e) });
       // keep serving the last copy, and do not ask GitHub again for a minute
-      if (snap) await env.CACHE.put(KEY, JSON.stringify({ ...snap, at: Date.now() - TTL_MS + RETRY_MS }));
+      if (snap) await store(env, { ...snap, at: Date.now() - TTL_MS + RETRY_MS });
     }
   }
   if (!snap) return { live: false, list: [] };
@@ -139,7 +148,7 @@ export async function loadReservations(env: CatalogEnv): Promise<{ live: boolean
 
 export async function expireReservations(env: CatalogEnv): Promise<void> {
   const snap = (await env.CACHE.get(KEY, 'json')) as Snapshot | null;
-  if (snap) await env.CACHE.put(KEY, JSON.stringify({ ...snap, at: 0 }));
+  if (snap) await store(env, { ...snap, at: 0 });
 }
 
 export async function loadCatalog(env: CatalogEnv): Promise<{ live: boolean; items: CatalogItem[] }> {
