@@ -9,7 +9,12 @@ export interface PullRequestPayload {
   changed_files?: number;
   additions?: number;
   deletions?: number;
+  commits?: number;
+  draft?: boolean;
+  updated_at?: string;
+  labels?: { name?: string }[];
   head?: { ref?: string };
+  base?: { ref?: string };
   user?: { login?: string; type?: string };
 }
 
@@ -20,6 +25,8 @@ export interface ShowcaseMedia {
 
 export interface ShowcasePost {
   text: string;
+  /** fits under an image (1,024 characters), with or without pull request media */
+  caption: string;
   fallbackText: string;
   media: ShowcaseMedia[];
   hasProofPreview: boolean;
@@ -149,11 +156,11 @@ export function extractMediaAndProofs(body: string): { media: ShowcaseMedia[]; p
   return { media, proofUrls };
 }
 
-function redactStudentNumbers(text: string): string {
+export function redactStudentNumbers(text: string): string {
   return text.replace(/\b\d{8,12}\b/g, '[redacted]');
 }
 
-function stripMentions(text: string): string {
+export function stripMentions(text: string): string {
   return text.replace(/(^|[\s(>])@([a-zA-Z0-9_-]{1,39})\b/g, '$1$2');
 }
 
@@ -292,12 +299,12 @@ export function buildShowcasePost(pr: PullRequestPayload): ShowcasePost {
   const proofUrl = proofUrls[0];
 
   const fallbackText = renderPost(pr, summary, proofUrl, taskId, botName, MAX_MESSAGE);
-  const text = media.length > 0
-    ? renderPost(pr, summary, proofUrl, taskId, botName, MAX_CAPTION)
-    : fallbackText;
+  const caption = renderPost(pr, summary, proofUrl, taskId, botName, MAX_CAPTION);
+  const text = media.length > 0 ? caption : fallbackText;
 
   return {
     text,
+    caption,
     fallbackText,
     media,
     hasProofPreview: Boolean(proofUrl),

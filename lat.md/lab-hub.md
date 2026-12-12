@@ -11,6 +11,12 @@ The hub combines a Workers bot, a Mini App and a Telegram Serverless twin on one
 - **Mini App (`/tg/app/`):** task catalog with "Reserve via PR" links and "My progress". Sign-in is Telegram `initData` inside Telegram; in a browser, the Telegram Login Widget or an email PIN behind Cloudflare Access.
 - **tgcloud twin:** `/tasks`, `/task`, `/github`, `/status` and a catalog Mini App on Telegram Serverless; every six hours it copies `tasks.json` from `master` and `catalog.json` from the `catalog` branch into its database. It runs as its own bot, so it mirrors the hub rather than taking load off it.
 
+## Group post cards
+
+Pull request, showcase, digest and security posts carry an image card rendered by GitHub Actions, sent by the hub itself.
+
+A Worker cannot render a PNG within the free CPU limit, so `lab/hub/workers/cards.ts` records the post in D1 and queues the text with a delay. `.github/workflows/cards.yml` renders the card with `lab/hub/cards/render/` and hands it back, authenticated by a GitHub identity token; whoever claims the row first sends, so nothing is posted twice and nothing is lost. The workflow uses `pull_request_target` and checks out master only.
+
 ## Catalog and reservations
 
 Tasks are bundled from `tasks/tasks.json`; their status comes from `reservations/` on `master`.

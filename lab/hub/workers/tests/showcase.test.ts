@@ -5,6 +5,7 @@ import worker from '../worker';
 import { hubModule } from '../module';
 import { buildShowcasePost } from '../showcase';
 import { fakeCore } from '../../../../workers-engine/tests/fixtures/telegram';
+import { cacheDb } from './fake-d1';
 
 async function signGithub(secret: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -18,15 +19,20 @@ async function signGithub(secret: string, body: string): Promise<string> {
   return 'sha256=' + Array.from(new Uint8Array(sigBuf)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** shared by the webhook and the task that sends what it queued */
+let db = cacheDb();
+
 async function sendWebhook(
   bodyObj: Record<string, unknown>,
   delivery: string,
   extraEnv: Record<string, unknown> = {}
 ) {
   const { core } = fakeCore();
+  db = cacheDb();
   const queued: { name: string; input: Record<string, unknown> }[] = [];
   const hubEnv = {
     ...core.env,
+    DB: db,
     GITHUB_WEBHOOK_SECRET: 'test-gh-secret',
     HUB_GROUP_ID: '-1006081590280',
     HUB_TOPIC_PRS: '6',
@@ -59,7 +65,7 @@ async function sendWebhook(
 
 function makeTaskCtx(core: ReturnType<typeof fakeCore>['core'], api: ReturnType<typeof fakeCore>['api']): TaskContext {
   return {
-    env: core.env,
+    env: { ...core.env, DB: db },
     api,
     sessions: core.sessions,
     bot: core.bot,

@@ -1,0 +1,34 @@
+# Renders the image card of each group post and hands it to the hub, which sends it (lab/hub/cards/README.md).
+# pull_request_target runs this file from master, also for forks; it checks out master only and runs no pull
+# request code. Keep it that way.
+name: Cards
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed, edited, ready_for_review, converted_to_draft]
+  schedule:
+    - cron: '10 0,12 * * *' # security advisories (hub polls at 00 and 12 UTC)
+    - cron: '5 9 * * *' # daily digest
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cards
+  cancel-in-progress: false
+
+jobs:
+  cards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: node lab/hub/cards/send.mjs

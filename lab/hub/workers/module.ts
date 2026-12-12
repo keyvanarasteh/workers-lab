@@ -14,9 +14,21 @@ import {
   type TaskContext,
 } from '@workers-lab/engine';
 import { expireReservations, fetchPrCiStatus, loadCatalog, TASKS, type CatalogItem } from './catalog';
+import {
+  CARD_ACTIONS,
+  cardDate,
+  claimCard,
+  listCards,
+  prCard,
+  queuePost,
+  receiveCard,
+  releaseCard,
+  type CardEnv,
+  type GroupPost,
+} from './cards';
 import { deleteOwnCfAccount, getOwnCfUsage, saveOwnCfAccount, type CfAccountEnv } from './cf-accounts';
 import { pollForHub } from './rce';
-import { buildShowcasePost, isDependencyBot, type PullRequestPayload, type ShowcaseMedia } from './showcase';
+import { buildShowcasePost, isDependencyBot, type PullRequestPayload } from './showcase';
 
 export interface HubEnv extends Env {
   GITHUB_WEBHOOK_SECRET?: string;
@@ -71,11 +83,18 @@ export async function runHubCron(c: BotContext, hour: number): Promise<void> {
   const { live, items } = await loadCatalog(env);
   if (!live) return;
   const open = items.filter((i) => i.status === 'available').length;
-  await c.enqueue('sendTopicAlert', {
-    chatId: Number(env.HUB_GROUP_ID),
-    threadId: topicIdFor(env, 'announcements'),
-    text: `<b>workers-lab daily digest</b>\nFree tasks: ${open} · taken: ${items.filter((i) => i.github).length}`,
-  });
+  const taken = items.filter((i) => i.github).length;
+  const now = new Date();
+  await queuePost(env as CardEnv, {
+    key: `digest:${now.toISOString().slice(0, 10)}`,
+    template: 'digest',
+    props: { free_tasks: String(open), taken_tasks: String(taken), total_tasks: String(items.length), date: cardDate(now) },
+    post: {
+      chatId: Number(env.HUB_GROUP_ID),
+      threadId: topicIdFor(env, 'announcements'),
+      text: `<b>workers-lab daily digest</b>\nFree tasks: ${open} · taken: ${taken}`,
+    },
+  }, 3600);
 }
 
 /** One cron for everything: the free plan allows only 5 cron triggers per account. */
@@ -108,6 +127,62 @@ const hubMyProgressEndpoint = defineEndpoint('hubMyProgress', async (_input: Rec
   const { live, items } = await loadCatalog(c.env as HubEnv);
   return { ok: true, userId: c.user.id, github, live, items: github ? ofHandle(items, github) : [] };
 });
+
+async function sendPost(input: GroupPost, c: TaskContext): Promise<void> {
+  const { chatId, threadId, text, fallbackText, media, linkPreview, silent } = input;
+  if (!chatId || !text) return;
+  // where and how every variant below is delivered
+  const thread = {
+    ...(threadId ? { message_thread_id: threadId } : {}),
+    ...(silent ? { disable_notification: true } : {}),
+  };
+
+  if (media && media.length > 0) {
+    try {
+      if (media.length === 1) {
+        const item = media[0]!;
+        if (item.type === 'video') {
+          await c.api.call('sendVideo', {
+            chat_id: chatId,
+            video: item.url,
+            caption: text,
+            parse_mode: 'HTML',
+            ...thread,
+          });
+        } else {
+          await c.api.call('sendPhoto', {
+            chat_id: chatId,
+            photo: item.url,
+            caption: text,
+            parse_mode: 'HTML',
+            ...thread,
+          });
+        }
+      } else {
+        await c.api.call('sendMediaGroup', {
+          chat_id: chatId,
+          media: media.slice(0, 10).map((m, i) => ({
+            type: m.type,
+            media: m.url,
+            ...(i === 0 ? { caption: text, parse_mode: 'HTML' } : {}),
+          })),
+          ...thread,
+        });
+      }
+      return;
+    } catch {
+      // Telegram refused a file or URL — fall back to sending the text post.
+    }
+  }
+
+  await c.api.sendMessage({
+    chat_id: chatId,
+    text: fallbackText ?? text,
+    parse_mode: 'HTML',
+    ...(linkPreview ? { link_preview_options: { is_disabled: false } } : {}),
+    ...thread,
+  });
+}
 
 export const hubModule = defineModule({
   name: 'hub',
@@ -247,6 +322,8 @@ export const hubModule = defineModule({
   },
 
   routes: [
+    { method: 'GET', path: '/card', handler: (req, env) => listCards(req, env as CardEnv) },
+    { method: 'POST', path: '/card', handler: (req, env) => receiveCard(req, env as CardEnv) },
     {
       method: 'POST',
       path: '/github',
@@ -282,37 +359,32 @@ export const hubModule = defineModule({
         if (hubEnv.HUB_GROUP_ID && hubEnv.TASKS) {
           const pr = payload.pull_request as PullRequestPayload | undefined;
           const action = typeof payload.action === 'string' ? payload.action : '';
-          if (event === 'pull_request' && pr) {
+          // merged pull requests are posted once, to the showcase; bot accounts post nothing
+          if (event === 'pull_request' && pr && !isDependencyBot(pr.user) && (!pr.merged || action === 'closed')) {
+            const post: GroupPost = {
+              chatId: Number(hubEnv.HUB_GROUP_ID),
+              threadId: topicIdFor(hubEnv, pr.merged ? 'showcase' : 'prs'),
+              silent: true,
+              text: '',
+            };
             if (pr.merged) {
-              if (action === 'closed' && !isDependencyBot(pr.user)) {
-                const post = buildShowcasePost(pr);
-                await hubEnv.TASKS.send({
-                  name: 'sendTopicAlert',
-                  input: {
-                    chatId: Number(hubEnv.HUB_GROUP_ID),
-                    threadId: topicIdFor(hubEnv, 'showcase'),
-                    text: post.text,
-                    fallbackText: post.fallbackText,
-                    media: post.media,
-                    linkPreview: post.hasProofPreview,
-                    silent: true,
-                  },
-                  enqueuedAt: Date.now(),
-                });
-              }
-            } else if (!isDependencyBot(pr.user)) {
-              const num = typeof pr.number === 'number' ? ` #${pr.number}` : '';
-              const text = `<b>PR ${escapeHtml(action)}${num}</b>: ${escapeHtml(pr.title ?? '(untitled)')}\nby @${escapeHtml(pr.user?.login ?? 'unknown')}`;
-              await hubEnv.TASKS.send({
-                name: 'sendTopicAlert',
-                input: {
-                  chatId: Number(hubEnv.HUB_GROUP_ID),
-                  threadId: topicIdFor(hubEnv, 'prs'),
-                  text,
-                  silent: true,
-                },
-                enqueuedAt: Date.now(),
+              const showcase = buildShowcasePost(pr);
+              Object.assign(post, {
+                text: showcase.text,
+                caption: showcase.caption,
+                fallbackText: showcase.fallbackText,
+                media: showcase.media,
+                linkPreview: showcase.hasProofPreview,
               });
+            } else {
+              const num = typeof pr.number === 'number' ? ` #${pr.number}` : '';
+              post.text = `<b>PR ${escapeHtml(action)}${num}</b>: ${escapeHtml(pr.title ?? '(untitled)')}\nby @${escapeHtml(pr.user?.login ?? 'unknown')}`;
+            }
+            if (CARD_ACTIONS.has(action)) {
+              const key = `pr:${pr.number ?? 0}:${action}:${pr.updated_at ?? delivery}`;
+              await queuePost(hubEnv as CardEnv, { key, ...prCard(pr, action, new Date()), post }, 240);
+            } else {
+              await hubEnv.TASKS.send({ name: 'sendTopicAlert', input: post, enqueuedAt: Date.now() });
             }
           }
         }
@@ -324,67 +396,15 @@ export const hubModule = defineModule({
 
   tasks: {
     sendTopicAlert: async (input: unknown, c: TaskContext) => {
-      const { chatId, threadId, text, fallbackText, media, linkPreview, silent } = input as {
-        chatId: number;
-        threadId?: number;
-        text: string;
-        fallbackText?: string;
-        media?: ShowcaseMedia[];
-        linkPreview?: boolean;
-        silent?: boolean;
-      };
-      if (!chatId || !text) return;
-      // where and how every variant below is delivered
-      const thread = {
-        ...(threadId ? { message_thread_id: threadId } : {}),
-        ...(silent ? { disable_notification: true } : {}),
-      };
-
-      if (media && media.length > 0) {
-        try {
-          if (media.length === 1) {
-            const item = media[0]!;
-            if (item.type === 'video') {
-              await c.api.call('sendVideo', {
-                chat_id: chatId,
-                video: item.url,
-                caption: text,
-                parse_mode: 'HTML',
-                ...thread,
-              });
-            } else {
-              await c.api.call('sendPhoto', {
-                chat_id: chatId,
-                photo: item.url,
-                caption: text,
-                parse_mode: 'HTML',
-                ...thread,
-              });
-            }
-          } else {
-            await c.api.call('sendMediaGroup', {
-              chat_id: chatId,
-              media: media.slice(0, 10).map((m, i) => ({
-                type: m.type,
-                media: m.url,
-                ...(i === 0 ? { caption: text, parse_mode: 'HTML' } : {}),
-              })),
-              ...thread,
-            });
-          }
-          return;
-        } catch {
-          // Telegram refused a file or URL — fall back to sending the text post.
-        }
+      const post = input as GroupPost & { cardKey?: string };
+      // the card route sends this post itself when its image arrives in time
+      if (post.cardKey && !(await claimCard(c.env.DB, post.cardKey))) return;
+      try {
+        await sendPost(post, c);
+      } catch (error) {
+        if (post.cardKey) await releaseCard(c.env.DB, post.cardKey);
+        throw error;
       }
-
-      await c.api.sendMessage({
-        chat_id: chatId,
-        text: fallbackText ?? text,
-        parse_mode: 'HTML',
-        ...(linkPreview ? { link_preview_options: { is_disabled: false } } : {}),
-        ...thread,
-      });
     },
   },
 
