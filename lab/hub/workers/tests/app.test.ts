@@ -29,7 +29,7 @@ async function runApp(tgInitData: string) {
   };
   const DB = cacheDb();
   await DB.prepare('INSERT INTO hub_cache (key, value) VALUES (?, ?)')
-    .bind('hub:reservations', JSON.stringify({ at: Date.now(), commit: 'c', complete: true, files: {} }))
+    .bind('hub:reservations:2', JSON.stringify({ at: Date.now(), commit: 'c', complete: true, files: {} }))
     .run();
   const { core } = fakeCore({ TELEGRAM_BOT_TOKEN: BOT_TOKEN, DB });
   const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;

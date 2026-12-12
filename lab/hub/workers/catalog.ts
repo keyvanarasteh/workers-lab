@@ -10,6 +10,8 @@ export interface Task {
   id: string;
   course: string;
   reservable: boolean;
+  /** an open track: any number of students, one reservation file each */
+  open?: boolean;
   title: string;
   goal: string;
   features: string[];
@@ -28,6 +30,13 @@ export interface Reservation {
   pr?: string;
 }
 
+export interface Taker {
+  github: string;
+  status: string;
+  slug?: string;
+  pr?: string;
+}
+
 export interface CatalogItem {
   id: string;
   title: string;
@@ -36,6 +45,8 @@ export interface CatalogItem {
   github?: string;
   slug?: string;
   pr?: string;
+  open?: boolean;
+  takers?: Taker[];
 }
 
 export interface CatalogEnv {
@@ -52,7 +63,9 @@ interface Snapshot {
   files: Record<string, { sha: string; r: Reservation | null }>;
 }
 
-const KEY = 'hub:reservations';
+const OPEN = new Set(TASKS.filter((t) => t.open).map((t) => t.id));
+// the version changes when the accepted file names do, so an older snapshot of the same commit is not reused
+const KEY = 'hub:reservations:2';
 const TTL_MS = 5 * 60_000;
 const RETRY_MS = 60_000;
 /** A Worker may make 50 subrequests per invocation on the free plan. */
@@ -61,8 +74,8 @@ const STATUSES = ['reserved', 'in-progress', 'pr-open', 'done', 'released'];
 
 export function parseReservation(name: string, raw: unknown): Reservation | null {
   const r = raw as Partial<Reservation> | null;
-  if (!r || `${r.id}.json` !== name) return null;
-  if (typeof r.github !== 'string' || !/^[A-Za-z0-9-]{1,39}$/.test(r.github)) return null;
+  if (!r || typeof r.github !== 'string' || !/^[A-Za-z0-9-]{1,39}$/.test(r.github)) return null;
+  if (name !== (OPEN.has(r.id!) ? `${r.id}-${r.github}.json` : `${r.id}.json`)) return null;
   if (typeof r.status !== 'string' || !STATUSES.includes(r.status)) return null;
   return {
     id: r.id!,
@@ -96,7 +109,7 @@ async function refresh(env: CatalogEnv, old: Snapshot | null): Promise<Snapshot>
   let fetched = 0;
   let complete = true;
   for (const f of listing) {
-    if (f.type !== 'file' || !/^(WRK|WPT)-[0-9]{2}\.json$/.test(f.name)) continue;
+    if (f.type !== 'file' || !/^(WRK|WPT)-[0-9]{2}(-[A-Za-z0-9-]{1,39})?\.json$/.test(f.name)) continue;
     const known = old?.files[f.name];
     if (known?.sha === f.sha) {
       files[f.name] = known;
@@ -166,15 +179,29 @@ export async function expireReservations(env: CatalogEnv): Promise<void> {
 
 export async function loadCatalog(env: CatalogEnv): Promise<{ live: boolean; items: CatalogItem[] }> {
   const { live, list } = await loadReservations(env);
-  const byId = new Map(list.filter((r) => r.status !== 'released').map((r) => [r.id, r]));
+  const active = list.filter((r) => r.status !== 'released');
+  const byId = new Map(active.map((r) => [r.id, r]));
   const items = TASKS.map((t): CatalogItem => {
     const base = { id: t.id, title: t.title, course: t.course };
     if (!t.reservable) return { ...base, status: 'example' };
+    if (t.open) {
+      const takers = active.filter((r) => r.id === t.id).map(({ github, status, slug, pr }) => ({ github, status, slug, pr }));
+      return { ...base, status: live ? 'available' : 'unknown', open: true, takers };
+    }
     const r = byId.get(t.id);
     if (!r) return { ...base, status: live ? 'available' : 'unknown' };
     return { ...base, status: r.status, github: r.github, slug: r.slug, pr: r.pr };
   });
   return { live, items };
+}
+
+/** A student's own entries; on an open track their status, not the track's. */
+export function itemsOf(items: CatalogItem[], handle: string): CatalogItem[] {
+  const mine = (github?: string) => github?.toLowerCase() === handle.toLowerCase();
+  return items.flatMap((item) => {
+    if (!item.open) return mine(item.github) ? [item] : [];
+    return (item.takers ?? []).filter((t) => mine(t.github)).map((t) => ({ ...item, ...t }));
+  });
 }
 
 export type PrCiState = 'passing' | 'failing' | 'pending';

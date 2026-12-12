@@ -13,7 +13,7 @@ import {
   type Env,
   type TaskContext,
 } from '@workers-lab/engine';
-import { expireReservations, fetchPrCiStatus, loadCatalog, TASKS, type CatalogItem } from './catalog';
+import { expireReservations, fetchPrCiStatus, itemsOf, loadCatalog, TASKS, type CatalogItem } from './catalog';
 import {
   CARD_ACTIONS,
   cardDate,
@@ -84,7 +84,7 @@ export async function runHubCron(c: BotContext, hour: number): Promise<void> {
   const { live, items } = await loadCatalog(env);
   if (!live) return;
   const open = items.filter((i) => i.status === 'available').length;
-  const taken = items.filter((i) => i.github).length;
+  const taken = items.reduce((n, i) => n + (i.takers?.length ?? (i.github ? 1 : 0)), 0);
   const now = new Date();
   await queuePost(env as CardEnv, {
     key: `digest:${now.toISOString().slice(0, 10)}`,
@@ -108,8 +108,11 @@ async function watchedHandle(db: D1Database, userId: number): Promise<string | n
   return row?.github_handle ?? null;
 }
 
-const ofHandle = (items: CatalogItem[], handle: string) =>
-  items.filter((i) => i.github?.toLowerCase() === handle.toLowerCase());
+/** Who holds a task, after its title or status. */
+function holders(item: CatalogItem): string {
+  const names = item.open ? (item.takers ?? []).map((t) => t.github) : item.github ? [item.github] : [];
+  return names.map((n) => `@${escapeHtml(n)}`).join(', ');
+}
 
 function parseHandle(raw: string, usage: string): string {
   const handle = raw.trim().replace(/^@/, '');
@@ -126,7 +129,7 @@ const hubCatalogEndpoint = defineEndpoint('hubCatalog', async (_input: Record<st
 const hubMyProgressEndpoint = defineEndpoint('hubMyProgress', async (_input: Record<string, unknown>, c: EndpointContext) => {
   const github = await watchedHandle(c.env.DB, c.user.id);
   const { live, items } = await loadCatalog(c.env as HubEnv);
-  return { ok: true, userId: c.user.id, github, live, items: github ? ofHandle(items, github) : [] };
+  return { ok: true, userId: c.user.id, github, live, items: github ? itemsOf(items, github) : [] };
 });
 
 /** Sends a post without a card; returns the ids of the messages it became. */
@@ -207,7 +210,7 @@ export const hubModule = defineModule({
         .filter((t) => !course || t.course === course)
         .map((t) => {
           const mark = t.status === 'available' ? '🟢' : t.status === 'unknown' ? '❔' : t.status === 'example' ? '⭐' : '🔒';
-          return `${mark} <code>${escapeHtml(t.id)}</code> ${escapeHtml(t.title)}${t.github ? ` — @${escapeHtml(t.github)}` : ''}`;
+          return `${mark} <code>${escapeHtml(t.id)}</code> ${escapeHtml(t.title)}${holders(t) ? ` — ${holders(t)}` : ''}`;
         });
       if (!lines.length) throw new UserError('Usage: /tasks, /tasks BGT207 or /tasks MYO062');
       await c.reply(
@@ -227,7 +230,7 @@ export const hubModule = defineModule({
       await c.reply(
         [
           `<b>${escapeHtml(task.id)} — ${escapeHtml(task.title)}</b>`,
-          `${escapeHtml(task.course)} · ${escapeHtml(item.status)}${item.github ? ` (@${escapeHtml(item.github)})` : ''}`,
+          `${escapeHtml(task.course)} · ${item.open ? 'open to everyone' : escapeHtml(item.status)}${holders(item) ? ` (${holders(item)})` : ''}`,
           '',
           escapeHtml(task.goal),
           '',
@@ -256,7 +259,7 @@ export const hubModule = defineModule({
       const saved = !cmd.args.trim() && c.userId !== null ? await watchedHandle(c.env.DB, c.userId) : null;
       const handle = saved ?? parseHandle(cmd.args, usage);
       const { live, items } = await loadCatalog(c.env as HubEnv);
-      const matches = ofHandle(items, handle);
+      const matches = itemsOf(items, handle);
       if (matches.length === 0) {
         await c.reply(
           (live ? `No reservation found for @${escapeHtml(handle)}.` : `Cannot check @${escapeHtml(handle)}.`) + (live ? '' : STALE_NOTE)

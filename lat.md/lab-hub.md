@@ -19,7 +19,7 @@ A Worker cannot render a PNG within the free CPU limit, so `lab/hub/workers/card
 
 ## Catalog and reservations
 
-Tasks are bundled from `tasks/tasks.json`; their status comes from `reservations/` on `master`.
+Tasks are bundled from `tasks/tasks.json`; their status comes from `reservations/` on `master`. Tasks marked `open` (the own-idea tracks) stay available and list everyone who joined.
 
 Reservations are read from GitHub at one commit and cached in D1 (`hub_cache`, not KV, whose daily write quota is small) for five minutes; a push webhook expires the cache. When they cannot be read, no task is shown as free.
 

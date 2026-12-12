@@ -73,14 +73,16 @@ function renderCatalog() {
     title.textContent = `${item.id} — ${item.title}`;
     const meta = document.createElement('div');
     meta.className = 'item-meta';
-    meta.textContent = `${item.course} · ${item.status === 'unknown' ? 'status unavailable' : item.status}${item.github ? ` (@${item.github})` : ''}`;
+    const names = item.open ? item.takers.map((t) => t.github) : item.github ? [item.github] : [];
+    const state = item.status === 'unknown' ? 'status unavailable' : item.open ? 'open to everyone' : item.status;
+    meta.textContent = `${item.course} · ${state}${names.length ? ` (${names.map((n) => `@${n}`).join(', ')})` : ''}`;
     left.append(title, meta);
     li.appendChild(left);
 
     if (item.status === 'available') {
       const a = document.createElement('a');
       a.className = 'reserve-link';
-      a.href = `https://github.com/keyvanarasteh/workers-lab/new/master/reservations?filename=${encodeURIComponent(item.id)}.json`;
+      a.href = `https://github.com/keyvanarasteh/workers-lab/new/master/reservations?filename=${encodeURIComponent(item.id)}${item.open ? '-YOUR-GITHUB-USERNAME' : ''}.json`;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       a.textContent = 'Reserve →';

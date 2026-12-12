@@ -22,16 +22,16 @@ if (existsSync(resDir)) {
     if (!entry.isFile() || entry.name.startsWith('_') || !entry.name.endsWith('.json')) continue;
     const r = JSON.parse(readFileSync(join(resDir, entry.name), 'utf8'));
     if (r.status !== 'released') {
-      resMap.set(r.id, r);
+      resMap.set(r.id, [...(resMap.get(r.id) ?? []), r]);
     }
   }
 }
 
 function renderStatus(task) {
   if (!task.reservable) return 'Instructor example';
-  const r = resMap.get(task.id);
-  if (!r) return 'Available';
-  return `${r.status} (@${r.github})`;
+  const taken = (resMap.get(task.id) ?? []).map((r) => `${r.status} (@${r.github})`).sort();
+  if (task.open) return ['Open to everyone', ...taken].join(' · ');
+  return taken[0] ?? 'Available';
 }
 
 function renderCourseSection(courseKey, heading, intro) {
