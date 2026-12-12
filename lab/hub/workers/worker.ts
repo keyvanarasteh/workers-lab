@@ -1,4 +1,5 @@
 import { createWorker, type Env } from '@workers-lab/engine';
+import { handleAdminUsage, type AdminUsageEnv } from './admin-usage';
 import { hubModule } from './module';
 import { hubRceWatch } from './rce';
 
@@ -75,6 +76,9 @@ export default {
       return new Response(LANDING_HTML, {
         headers: { 'content-type': 'text/html; charset=utf-8' },
       });
+    }
+    if (req.method === 'GET' && (url.pathname === '/admin' || url.pathname === '/admin/usage')) {
+      return handleAdminUsage(req, env as AdminUsageEnv);
     }
     return engineWorker.fetch!(req as Parameters<NonNullable<typeof engineWorker.fetch>>[0], env, ctx);
   },
