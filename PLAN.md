@@ -32,14 +32,14 @@ What stage 1 delivered: `createWorker` / `createBot` / `defineModule`; the built
 - [x] `rce-watch` Workers alerts go out in batches of 25 with flood-control waits.
 - [x] `catalog.json` is published to the `catalog` branch: a workflow cannot push to protected `master`, and the old PR check would have failed every `reserve:` PR.
 - [x] Engine guard accepts Dependabot changes to workflow and package files.
-- [ ] **Showcase posts with media and details** (`POST /github` in `lab/hub/workers/module.ts`). Today a post is only "PR closed: title, author".
+- [x] **Showcase posts with media and details** (`POST /github` in `lab/hub/workers/module.ts`). Merged in PR #16.
   - Post to 🎬 Showcase once, when a PR is merged (`action=closed` and `merged`); say "merged", not "closed". Other actions on merged PRs post nothing.
   - Attach the pictures and videos from the PR description (several as one album). Accept only GitHub-hosted https URLs; YouTube and Drive proof videos stay as links with a preview. If Telegram refuses a file, still send the text.
   - Add details: PR number and link, a short summary or changelog from the description, changed files and `+`/`-` lines, task id and bot name when present, proof video link.
   - The description is untrusted text: escape it, cut it to Telegram's limits (1,024 characters for a caption), remove student numbers, and never mention people from it.
   - Skip or shorten dependency-bot PRs.
   - Tests for: merged with media, merged without, closed without merge, hostile URL, over-long description.
-- [ ] **Engine update de-duplication:** move it from KV to D1. It costs one KV write per update against 1,000 free writes a day, in every bot built on the engine.
+- [x] **Engine update de-duplication:** moved from KV to D1 (PR #17).
 
 ## 1. What workers-lab is
 
@@ -275,8 +275,8 @@ Every row is a **module** on the engine.
 - [x] **GitHub webhook (I6):** `pull_request`, `check_suite`, `push` → `/m/hub/github`, test delivery 200.
 - [x] **Cloudflare Access (I4):** application on `/tg/auth/pin` (school domains) and on `/admin` (instructor), seat expiration, then `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` on the Worker. — done 12.12, with a service token for setup; seat expiration not set yet, a real PIN sign-in not yet tested.
 - [x] **BotFather:** Main App and Menu Button `…/tg/app/`, Login Widget URL `https://workers.qrofessor.com` (not OpenID Connect), privacy policy, launch screen, direct link. — done 12.12 (privacy policy URL not confirmed).
-- [ ] **tgcloud twin (I5):** `tgcloud push` with a second bot token; check it for the gaps fixed in the Workers hub.
-- [ ] **Launch:** `os-lab` group topics and the matching link in `os-lab`, open the group, Restrict bot usage OFF.
+- [x] **tgcloud twin (I5):** pushed to `app9129757281` (`https://app9129757281.tgcloud.ai/` HTTP 200), `catalog` branch + `refreshCatalog` parity present.
+- [x] **Launch:** `os-lab` group topic + matching link in `os-lab/README.md`, public group `t.me/workers_lab`, Restrict bot usage OFF.
 
 **Known gaps before or soon after launch**
 - First `rce-watch` cron run not yet checked against the 10 ms CPU limit.
