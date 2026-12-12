@@ -439,3 +439,17 @@ To settle before building:
 - Whether Cloudflare's terms allow using other people's accounts to add up free-plan quotas. If not, sharing is limited to what the terms allow or is dropped.
 - Consent and data protection (KVKK) for stored tokens. Sharing never affects a grade.
 - Who is responsible when shared quota runs out or is abused, and how a leaked token is revoked.
+
+### Real authenticated Telegram session abilities — ON HOLD (Workers, Gateway & Serverless)
+
+Today: bots use the Bot HTTP API (and local dev/admin scripts use MTProto outside Workers). Later: add **real authenticated Telegram user-session** abilities across all three layers so authorized workflows can operate with full account capabilities (`list`, `read`, `send`, `manage`, etc.):
+
+- [ ] **Session vault & auth flow:** secure per-user / admin MTProto session onboarding, encrypted storage (AES-GCM, key in Worker/Serverless secret), rotation, revocation, and `/forget` wipe.
+- [ ] **Workers (`workers-engine` / `lab/`):** typed session client/adapter exposing full abilities — **list** (dialogs, groups, forum topics, members, admin logs), **read** (chat/DM history, replies, media, search), **send** (messages, media, replies, drafts, reactions), and **manage** (create/edit/close topics, pin/unpin, invite links, permissions, member moderation).
+- [ ] **Gateway (`reference/gateway`):** authenticated routes, Access/JWT identity binding, per-ability RBAC & rate limits, and tamper-evident audit logging for every session action (never exposing raw session strings or API hashes).
+- [ ] **Telegram Serverless (`workers-engine-tgcloud`):** parity session-ability endpoints/tasks & Mini App controls where Serverless SDK permits, or signed Worker bridge for MTProto transport where raw TCP/WebSocket is restricted.
+
+To settle before building:
+
+- Telegram API Terms of Service, flood-wait / anti-abuse guardrails, and explicit user consent (KVKK) before storing any user session.
+- Strict separation between public contributor bots and privileged session-enabled deployments.
