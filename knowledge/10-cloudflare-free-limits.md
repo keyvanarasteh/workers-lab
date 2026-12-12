@@ -107,3 +107,10 @@ relying on a number. "Daily" resets at 00:00 UTC. Quotas are **per account**, sh
 | 100,000 requests/day | `run_worker_first: true` in the bot templates | Every Mini App file counts as a request | Keep it only if the Worker must see each file |
 | Logs | `observability` is on for the hub and the templates | 0.5 GB a day, kept 7 days | Never log tokens or whole updates |
 | 50 Access users | PIN sign-in for the school domain | Student 51 cannot sign in; BGT207 and MYO062 together may pass 50 | Turn on seat expiration, or keep students on Telegram sign-in |
+
+## Checking your usage
+
+`npm run usage` prints today's usage against these limits, with a warning from 70 % and critical from 90 %. It
+needs `CF_ACCOUNT_ID` and `CF_ANALYTICS_TOKEN` (an API token with **Account Analytics: Read**) in the environment.
+Nothing runs it on a schedule. It does not cover cron triggers, logs, R2 or DNS records, and seats need a token
+that may also read Access users.

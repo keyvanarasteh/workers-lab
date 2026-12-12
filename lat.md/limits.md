@@ -19,3 +19,9 @@ Also 100,000 Worker requests, 100,000 D1 rows written and 10,000 queue operation
 Five cron triggers and fifty Zero Trust users are the two account-wide caps the course can reach.
 
 The hub uses one cron trigger, see [[lab-hub#Lab Hub#One cron]].
+
+## Usage report
+
+`scripts/lib/cf-usage.mjs` compares the account's analytics with these limits; `npm run usage` prints it, and nothing schedules it.
+
+A value that cannot be read is `unknown`, never `ok`. A daily quota also warns when today's pace would pass it before 00:00 UTC.

@@ -17,6 +17,7 @@ const outBase = process.env.TMPDIR
 function findTestDirs() {
   const dirs = [];
   const candidates = [
+    join(root, 'scripts'),
     join(root, 'workers-engine'),
     join(root, 'workers-engine-tgcloud'),
     join(root, 'lab', 'hub', 'workers'),

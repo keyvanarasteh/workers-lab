@@ -18,6 +18,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node scripts/test.mjs",
     "setup": "node scripts/setup.mjs",
+    "usage": "node scripts/cf-usage.mjs",
     "validate": "node scripts/validate.mjs",
     "scan-secrets": "node scripts/scan-secrets.mjs",
     "catalog": "node scripts/catalog.mjs",
