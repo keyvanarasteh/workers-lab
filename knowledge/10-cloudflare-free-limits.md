@@ -100,17 +100,26 @@ relying on a number. "Daily" resets at 00:00 UTC. Quotas are **per account**, sh
 
 | Limit | Where | What happens | What to do |
 |:--|:--|:--|:--|
-| KV 1,000 writes/day | The webhook stores every `update_id` | About 1,000 Telegram updates a day; after that de-duplication stops working | Fine for a student bot. For a busy bot, move de-duplication to D1 |
+| KV 1,000 writes/day | `rce-watch` cache and seen marks; the engine keeps update de-duplication and rate limits in D1 | A refused write throws unless it is caught | Guard every `put`; keep anything written per request, update or refresh in D1 |
 | 5 cron triggers/account | Each bot's `triggers.crons` | Deploy is rejected with error 10072 | Use one expression and dispatch by hour, as the hub does |
 | 10 ms CPU | `rce-watch` parses CISA's KEV feed (about 1.9 MB) | About 3 ms on a laptop; **not yet measured on Cloudflare** | After a cron run, check the logs for "exceeded CPU" |
 | 50 subrequests | `rce-watch` `sendAlert` sends to every subscriber in one run | Fails beyond roughly 45 chats | Send in batches that re-enqueue, as `broadcast` does (25) |
-| 100,000 requests/day | `run_worker_first: true` in the bot templates | Every Mini App file counts as a request | Keep it only if the Worker must see each file |
+| 100,000 requests/day | `run_worker_first: true` in the bot templates | Every Mini App file counts as a request | `/tg/app/*` runs the Worker either way, to add headers; free files need a matching asset path and no `run_worker_first` |
 | Logs | `observability` is on for the hub and the templates | 0.5 GB a day, kept 7 days | Never log tokens or whole updates |
 | 50 Access users | PIN sign-in for the school domain | Student 51 cannot sign in; BGT207 and MYO062 together may pass 50 | Turn on seat expiration, or keep students on Telegram sign-in |
+
+## Rules that keep a bot inside the limits
+
+1. **KV:** no write per request, update or tick. Catch a refused write. State that changes often belongs in D1.
+2. **Requests:** static files are free only when no Worker code runs for them. Service-binding calls are not billed.
+3. **Polling:** long intervals, batched calls, nothing while the page is hidden. A `* * * * *` cron is 1,440 runs a day.
+4. **CPU:** after deploying, check the p99 of new cron, queue and parsing paths against 10 ms.
+5. **Telegram Serverless:** use it when the bot keeps every feature: no secrets, no inbound webhooks, tasks run at most
+   once, and one bot cannot receive updates on both platforms. See [11](11-telegram-serverless-limits.md).
 
 ## Checking your usage
 
 `npm run usage` prints today's usage against these limits, with a warning from 70 % and critical from 90 %. It
 needs `CF_ACCOUNT_ID` and `CF_ANALYTICS_TOKEN` (an API token with **Account Analytics: Read**) in the environment.
-Nothing runs it on a schedule. It does not cover cron triggers, logs, R2 or DNS records, and seats need a token
+The Workers request figure also counts service-binding calls, which are not billed. Nothing runs it on a schedule. It does not cover cron triggers, logs, R2 or DNS records, and seats need a token
 that may also read Access users.
