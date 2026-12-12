@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { basics, createBot, handleMessage, type BotContext } from '@workers-lab/engine';
-import { loadCatalog, TASKS } from '../catalog';
+import { fetchPrCiStatus, loadCatalog, TASKS } from '../catalog';
 import { hubModule, runHubCron } from '../module';
 import { hubRceWatch, pollForHub } from '../rce';
 import { fakeCore, fakeMessage } from '../../../../workers-engine/tests/fixtures/telegram';
@@ -62,6 +62,27 @@ test('/tasks sends all ids and /status finds the reservation', async () => {
   const all = api.sent().map((p) => String(p.text)).join('\n');
   for (const t of TASKS) assert.match(all, new RegExp(t.id));
   assert.match(all, /Status for @octocat[\s\S]*WRK-01/);
+});
+
+test('fetchPrCiStatus returns passing, failing, pending, or null', async () => {
+  await withFetch(
+    (url) => {
+      if (url.endsWith('/pulls/42')) return Response.json({ head: { sha: 'abc123' } });
+      if (url.endsWith('/commits/abc123/check-runs')) {
+        return Response.json({ check_runs: [{ status: 'completed', conclusion: 'success' }] });
+      }
+      return new Response('nope', { status: 404 });
+    },
+    async () => {
+      assert.equal(await fetchPrCiStatus('keyvanarasteh/workers-lab', 'https://github.com/keyvanarasteh/workers-lab/pull/42'), 'passing');
+    },
+  );
+  await withFetch(
+    () => new Response('down', { status: 500 }),
+    async () => {
+      assert.equal(await fetchPrCiStatus('keyvanarasteh/workers-lab', 'https://github.com/keyvanarasteh/workers-lab/pull/42'), null);
+    },
+  );
 });
 
 test('rce-watch: the first poll records silently, a new advisory is queued', async () => {

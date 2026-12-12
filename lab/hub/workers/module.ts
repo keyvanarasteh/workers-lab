@@ -13,7 +13,7 @@ import {
   type Env,
   type TaskContext,
 } from '@workers-lab/engine';
-import { expireReservations, loadCatalog, TASKS, type CatalogItem } from './catalog';
+import { expireReservations, fetchPrCiStatus, loadCatalog, TASKS, type CatalogItem } from './catalog';
 import { deleteOwnCfAccount, getOwnCfUsage, saveOwnCfAccount, type CfAccountEnv } from './cf-accounts';
 import { pollForHub } from './rce';
 import { buildShowcasePost, isDependencyBot, type PullRequestPayload, type ShowcaseMedia } from './showcase';
@@ -184,8 +184,16 @@ export const hubModule = defineModule({
         );
         return;
       }
+      const hubEnv = c.env as HubEnv;
+      const repo = hubEnv.GITHUB_REPO ?? 'keyvanarasteh/workers-lab';
+      const ciStates = await Promise.all(
+        matches.map((m) => (m.pr ? fetchPrCiStatus(repo, m.pr, hubEnv.GITHUB_TOKEN) : Promise.resolve(null)))
+      );
+      const ciBadge = (s: Awaited<ReturnType<typeof fetchPrCiStatus>>) =>
+        s === 'passing' ? ' · CI: passing' : s === 'failing' ? ' · CI: failing' : s === 'pending' ? ' · CI: pending' : '';
       const lines = matches.map(
-        (m) => `• <code>${escapeHtml(m.id)}</code> ${escapeHtml(m.title)} — ${escapeHtml(m.status)}${m.pr ? `\n  ${escapeHtml(m.pr)}` : ''}`
+        (m, idx) =>
+          `• <code>${escapeHtml(m.id)}</code> ${escapeHtml(m.title)} — ${escapeHtml(m.status)}${ciBadge(ciStates[idx] ?? null)}${m.pr ? `\n  ${escapeHtml(m.pr)}` : ''}`
       );
       await c.reply(`<b>Status for @${escapeHtml(handle)}</b>\n${lines.join('\n')}${live ? '' : STALE_NOTE}`);
     });

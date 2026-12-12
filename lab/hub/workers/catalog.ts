@@ -163,3 +163,35 @@ export async function loadCatalog(env: CatalogEnv): Promise<{ live: boolean; ite
   });
   return { live, items };
 }
+
+export type PrCiState = 'passing' | 'failing' | 'pending';
+
+/** Fetches combined GitHub check-run status for a PR URL (`.../pull/123`); returns null if unavailable. */
+export async function fetchPrCiStatus(repo: string, prUrl: string, token?: string): Promise<PrCiState | null> {
+  const m = prUrl.match(/\/pull\/(\d+)/);
+  if (!m || !repo) return null;
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'workers-lab-hub',
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  try {
+    const prRes = await fetch(`https://api.github.com/repos/${repo}/pulls/${m[1]}`, { headers });
+    if (!prRes.ok) return null;
+    const prData = (await prRes.json()) as { head?: { sha?: string } };
+    const sha = prData.head?.sha;
+    if (!sha) return null;
+    const runsRes = await fetch(`https://api.github.com/repos/${repo}/commits/${sha}/check-runs`, { headers });
+    if (!runsRes.ok) return null;
+    const runsData = (await runsRes.json()) as {
+      check_runs?: Array<{ status?: string; conclusion?: string | null }>;
+    };
+    const runs = runsData.check_runs ?? [];
+    if (runs.length === 0) return 'pending';
+    if (runs.some((r) => r.status !== 'completed')) return 'pending';
+    const okConclusions = new Set(['success', 'neutral', 'skipped']);
+    return runs.every((r) => r.conclusion != null && okConclusions.has(r.conclusion)) ? 'passing' : 'failing';
+  } catch {
+    return null;
+  }
+}

@@ -36,7 +36,8 @@
   },
   "assets": {
     "directory": "../app",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": ["/"]
   },
   "triggers": {
     "crons": ["0 0,3,9,12 * * *"]

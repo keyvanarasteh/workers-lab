@@ -16,6 +16,14 @@ test('lab/hub/workers: serves /privacy HTML and JSON health /', async () => {
   const healthRes = await worker.fetch(new Request('https://workers.qrofessor.com/'), core.env as Env, ctx);
   assert.equal(healthRes.status, 200);
   assert.deepEqual(await healthRes.json(), { ok: true });
+
+  const landingRes = await worker.fetch(
+    new Request('https://workers.qrofessor.com/', { headers: { Accept: 'text/html' } }),
+    core.env as Env,
+    ctx,
+  );
+  assert.equal(landingRes.status, 200);
+  assert.match(await landingRes.text(), /Open Mini App Catalog/);
 });
 
 test('lab/hub/workers: rejects unauthenticated GitHub webhook and accepts valid HMAC', async () => {
