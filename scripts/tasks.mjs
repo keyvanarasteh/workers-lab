@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Generates tasks/TASKS.md from tasks/tasks.json and reservations/*.json.
- * Pass --check to verify tasks/TASKS.md is up to date without writing.
+ * Pass --check to verify tasks/TASKS.md matches the catalog without writing (the status column is not compared).
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -70,9 +70,12 @@ const md = [
   ),
 ].join('\n');
 
+// A reservation pull request may not edit TASKS.md (engine-guard), so the check leaves the status column out.
+const withoutStatus = (text) => text.replace(/^(\| `(?:WRK|WPT)-\d\d` \|.*\|)[^|\n]*\|$/gm, '$1');
+
 if (checkOnly) {
   const current = existsSync(tasksMdPath) ? readFileSync(tasksMdPath, 'utf8') : '';
-  if (current !== md) {
+  if (withoutStatus(current) !== withoutStatus(md)) {
     console.error('tasks: tasks/TASKS.md is out of date. Run `npm run tasks` and commit the result.');
     process.exit(1);
   }
