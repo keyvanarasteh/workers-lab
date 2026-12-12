@@ -20,8 +20,13 @@ without modifying core webhook, middleware or security plumbing.
 [[workers-engine/src/modules/basics/index.ts#basics]] is always prepended by
 [[workers-engine/src/engine/bot.ts#createBot]]. It provides `/start`,
 auto-generated `/help`, `/whoami`, `/settings`, `/tz`, `/app`, `/link`, `/unlink`,
-`/privacy`, `/forget`, `/cancel`, admin `/broadcast`, inline queries and
+`/privacy`, `/forget`, `/cancel`, owner-only `/broadcast`, inline queries and
 `my_chat_member` updates.
+
+Use `ownerOnly()` (checks `ADMIN_CHAT_IDS` only) for bot-wide actions such as
+`/broadcast` or `/announce`; use `adminOnly()` (allows `ADMIN_CHAT_IDS` or
+group/channel admins via `getChatMember`) only for chat-scoped commands such as
+`/subscribe` or `/topicid`.
 
 ## Example reminders module
 

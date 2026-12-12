@@ -19,7 +19,7 @@ export { Locales, type Dictionary } from './i18n';
 export * from './validate';
 export { setConversation, getConversationState, clearConversation } from './conversation';
 export { parseStartParam, startLink } from './deeplink';
-export { isGlobalAdmin, isChatAdmin, adminOnly, guarded } from './admin';
+export { isGlobalAdmin, isChatAdmin, adminOnly, ownerOnly, guarded } from './admin';
 export { getChat, getMemberCount, leaveChat, isBotInChat } from './chat';
 export { paginate, paginationKeyboard, type Page } from './paginate';
 export * from './time';

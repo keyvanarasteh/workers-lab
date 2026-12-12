@@ -34,7 +34,9 @@ export const myModule = defineModule({
 - `/start`, `/help` (auto-generated from all module commands), `/whoami`, `/settings` (TR/EN), `/tz`
 - `/privacy` (aggregates every module's `privacy` notice)
 - `/forget` (confirmation button → calls each module's `forget()` + deletes engine tables)
-- `/broadcast` (admin-only), `/cancel`
+- `/broadcast` (owner-only via `ownerOnly()`, `ADMIN_CHAT_IDS` only), `/cancel`
+
+> **Access control rule:** Use `ownerOnly()` for bot-wide actions (e.g. `/broadcast`, `/announce`) so group admins outside `ADMIN_CHAT_IDS` cannot trigger them; use `adminOnly()` only for chat-scoped settings (e.g. `/subscribe`, `/topicid`).
 
 ## Storage & Async Primitives
 

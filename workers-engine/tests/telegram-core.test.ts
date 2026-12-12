@@ -104,6 +104,36 @@ test('adminOnly guards one command', async () => {
   assert.deepEqual(texts(admin.api), ['sent']);
 });
 
+test('ownerOnly guards ADMIN_CHAT_IDS only and ignores chat admins', async () => {
+  const { ownerOnly } = await import('../src/core/admin');
+  const reg = new Registry().use(i18nMiddleware(locales)).onCommand('broadcast', guarded(ownerOnly(), (c) => c.reply('sent')));
+  // A group admin whose id is not in ADMIN_CHAT_IDS is refused even when getChatMember returns "administrator".
+  const groupAdmin = fakeCore({ ADMIN_CHAT_IDS: '42' });
+  groupAdmin.api.getChatMember = async () => ({ status: 'administrator' }) as never;
+  await handleMessage(reg, fakeMessage('/broadcast hi', { from: { id: 99, is_bot: false, first_name: 'Mod' }, chat: { id: -100, type: 'supergroup' } }), groupAdmin.core);
+  assert.deepEqual(texts(groupAdmin.api), ['no']);
+  const owner = fakeCore({ ADMIN_CHAT_IDS: '42' });
+  await handleMessage(reg, fakeMessage('/broadcast hi'), owner.core);
+  assert.deepEqual(texts(owner.api), ['sent']);
+});
+
+test('basics /broadcast refuses group admins not in ADMIN_CHAT_IDS and allows owner', async () => {
+  const { createBot } = await import('../src/engine/bot');
+  const { basics } = await import('../src/modules/basics');
+  const bot = createBot([basics]);
+
+  const mod = fakeCore({ ADMIN_CHAT_IDS: '42' });
+  mod.api.getChatMember = async () => ({ status: 'administrator' }) as never;
+  await handleMessage(bot.registry, fakeMessage('/broadcast hello', { from: { id: 99, is_bot: false, first_name: 'Mod' }, chat: { id: -100, type: 'supergroup' } }), { ...mod.core, bot });
+  assert.match(String(texts(mod.api)[0] ?? ''), /admins|yönetici/i);
+
+  const owner = fakeCore({ ADMIN_CHAT_IDS: '42' });
+  const enqueued: unknown[] = [];
+  owner.core.enqueue = async (task, payload) => { enqueued.push({ task, payload }); };
+  await handleMessage(bot.registry, fakeMessage('/broadcast hello'), { ...owner.core, bot });
+  assert.equal(enqueued.length, 1);
+});
+
 test('setConversation keeps the name; sessions without a chat use the user key', async () => {
   const reg = new Registry().onCommand('go', (c) => setConversation(c, 'signup', { step: 'email' }));
   const { core, sessions } = fakeCore();

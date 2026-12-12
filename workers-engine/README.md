@@ -41,7 +41,9 @@ export default createWorker([myBot]);
 
 The built-in `basics` module is always prepended (`/start`, `/help`, `/whoami`,
 `/settings`, `/tz`, `/app`, `/link`, `/unlink`, `/privacy`, `/forget`, `/cancel`,
-`/broadcast`). The optional `reminders` module is exported as an example.
+`/broadcast` guarded by `ownerOnly()`). The optional `reminders` module is exported as an example.
+
+> **When to use `ownerOnly()` vs `adminOnly()`:** Use `ownerOnly()` (requires `ADMIN_CHAT_IDS`) for bot-wide actions such as `/broadcast` or `/announce`. Use `adminOnly()` (allows `ADMIN_CHAT_IDS` or group/channel admins via `getChatMember`) only for chat-scoped commands such as `/subscribe`.
 
 ## Routes
 

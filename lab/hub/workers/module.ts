@@ -5,6 +5,7 @@ import {
   escapeHtml,
   guarded,
   json,
+  ownerOnly,
   safeEqual,
   UserError,
   type BotContext,
@@ -195,7 +196,7 @@ export const hubModule = defineModule({
       await c.reply(`chat_id: <code>${escapeHtml(String(chatId))}</code>\nthread_id: <code>${escapeHtml(String(threadId))}</code>`);
     }));
 
-    r.onCommand('announce', guarded(adminOnly(), async (c, cmd) => {
+    r.onCommand('announce', guarded(ownerOnly(), async (c, cmd) => {
       const [topicKey, ...rest] = cmd.args.trim().split(/\s+/);
       const text = rest.join(' ').trim();
       if (!topicKey || !text) {

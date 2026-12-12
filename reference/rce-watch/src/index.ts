@@ -4,12 +4,24 @@ import { sendTelegramMessage } from './telegram';
 import type { Env } from './types';
 import { handleGitHubWebhook, handleOpenCveWebhook } from './webhooks';
 
+function safeEqualStr(a: string, b: string): boolean {
+  const ab = new TextEncoder().encode(a);
+  const bb = new TextEncoder().encode(b);
+  let diff = ab.length ^ bb.length;
+  const len = Math.max(ab.length, bb.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
 function checkAdminAuth(req: Request, env: Env): boolean {
-  if (!env.ADMIN_TOKEN) return true;
+  if (!env.ADMIN_TOKEN) return false;
   const auth = req.headers.get('authorization');
   const bearer = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : null;
   const headerToken = req.headers.get('x-admin-token');
-  return bearer === env.ADMIN_TOKEN || headerToken === env.ADMIN_TOKEN;
+  return (bearer !== null && safeEqualStr(bearer, env.ADMIN_TOKEN))
+    || (headerToken !== null && safeEqualStr(headerToken, env.ADMIN_TOKEN));
 }
 
 export default {

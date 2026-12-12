@@ -1,4 +1,4 @@
-import { adminOnly, guarded } from '../../core/admin';
+import { guarded, ownerOnly } from '../../core/admin';
 import { defineModule } from '../../engine/module';
 import { getProfile } from '../../endpoints/getProfile';
 import { broadcast as broadcastTask } from '../../tasks/broadcast';
@@ -56,7 +56,7 @@ export const basics = defineModule({
       .onCommand('privacy', privacy)
       .onCommand('forget', forget)
       .onCommand('cancel', cancel)
-      .onCommand('broadcast', guarded(adminOnly(), broadcast))
+      .onCommand('broadcast', guarded(ownerOnly(), broadcast))
       .onCallbackPrefix('menu:', menu)
       .onCallbackPrefix('flow:', flows)
       .onCallbackPrefix('settings:', settingsCallbacks)

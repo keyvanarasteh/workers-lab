@@ -30,7 +30,19 @@ export function adminOnly(): Middleware {
   };
 }
 
-/** Puts one middleware in front of one command: `onCommand('broadcast', guarded(adminOnly(), run))`. */
+/** Middleware: replies `admins_only` and stops for anyone not in ADMIN_CHAT_IDS (even group/channel admins). */
+export function ownerOnly(): Middleware {
+  return async (c, next) => {
+    if (!isGlobalAdmin(c)) {
+      await c.reply(c.t('admins_only'));
+      c.responded = true;
+      return;
+    }
+    await next();
+  };
+}
+
+/** Puts one middleware in front of one command: `onCommand('broadcast', guarded(ownerOnly(), run))`. */
 export function guarded(mw: Middleware, handler: CommandHandler): CommandHandler {
   return async (c, cmd) => {
     let passed = false;
