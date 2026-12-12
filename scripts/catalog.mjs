@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Builds catalog.json from bots/<slug>/bot.json and reservations/<ID>.json.
+ * Builds catalog.json from bots/<slug>/bot.json and reservations/<ID>.json. The file is not committed:
+ * the Catalog workflow publishes it to the `catalog` branch.
  * Pass --check to verify catalog.json is up to date without writing.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

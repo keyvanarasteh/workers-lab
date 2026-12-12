@@ -24,6 +24,10 @@ const allowMaintainer =
   args.includes('--allow-maintainer') ||
   MAINTAINERS.has((process.env.PR_AUTHOR ?? '').toLowerCase());
 
+// Dependabot may change workflow and package files; a PR author cannot take that login.
+const isDependabot = (process.env.PR_AUTHOR ?? '') === 'dependabot[bot]';
+const DEPENDABOT_PATHS = /^\.github\/workflows\/|(^|\/)package(-lock)?\.json$/;
+
 const prTitle = getFlag('--title') ?? process.env.PR_TITLE ?? '';
 
 function getChangedFiles() {
@@ -101,7 +105,7 @@ if (protectedHits.length > 0) {
     errors.push(
       `PR mixes student files (${[...botSlugs, ...reservationFiles].join(', ')}) with protected paths (${protectedHits.join(', ')}). Submit engine/infra changes in a separate PR.`
     );
-  } else if (!allowMaintainer) {
+  } else if (!allowMaintainer && !(isDependabot && protectedHits.every((f) => DEPENDABOT_PATHS.test(f)))) {
     errors.push(
       `Protected paths modified without maintainer approval: ${protectedHits.join(', ')}. Open a separate engine/docs PR for CODEOWNERS review.`
     );

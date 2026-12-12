@@ -9,7 +9,7 @@ The hub combines a Workers bot, a Mini App and a Telegram Serverless twin on one
 
 - **Workers bot (`workers.qrofessor.com`):** `/tasks`, `/task <ID>`, `/github <username>`, `/status`, an HMAC-verified GitHub webhook posting pull requests to group topics, a daily digest and a live `rce-watch`.
 - **Mini App (`/tg/app/`):** task catalog with "Reserve via PR" links and "My progress". Sign-in is Telegram `initData` inside Telegram; in a browser, the Telegram Login Widget or an email PIN behind Cloudflare Access.
-- **tgcloud twin:** `/tasks`, `/task`, `/github`, `/status` and a catalog Mini App on Telegram Serverless; it copies `tasks.json` and `catalog.json` from `master` into its database every six hours. Not deployed yet.
+- **tgcloud twin:** `/tasks`, `/task`, `/github`, `/status` and a catalog Mini App on Telegram Serverless; every six hours it copies `tasks.json` from `master` and `catalog.json` from the `catalog` branch into its database. Not deployed yet.
 
 ## Catalog and reservations
 

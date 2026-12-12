@@ -1,6 +1,5 @@
 * text=auto eol=lf
 # Generated: hide from diffs and language stats.
-catalog.json linguist-generated=true -diff
 catalog.md linguist-generated=true
 tasks/TASKS.md linguist-generated=true
 **/worker-configuration.d.ts linguist-generated=true -diff

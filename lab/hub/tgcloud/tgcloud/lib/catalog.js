@@ -4,7 +4,8 @@ import { hubTasks, hubWatches } from '../schema.js';
 
 const RAW = 'https://raw.githubusercontent.com/keyvanarasteh/workers-lab/master';
 export const TASKS_URL = `${RAW}/tasks/tasks.json`;
-export const CATALOG_URL = `${RAW}/catalog.json`;
+// Built by CI from master and published to its own branch.
+export const CATALOG_URL = 'https://raw.githubusercontent.com/keyvanarasteh/workers-lab/catalog/catalog.json';
 
 /** Every task with its status from catalog.json (finished bots and reservations). */
 export function mergeCatalog(taskFile, catalog) {

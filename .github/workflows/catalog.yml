@@ -1,3 +1,5 @@
+# Publishes catalog.json to the `catalog` branch. master is protected, so a workflow cannot commit to it,
+# and requiring the file in every pull request would make all reservation PRs conflict with each other.
 name: Catalog
 
 on:
@@ -7,10 +9,15 @@ on:
       - 'bots/**'
       - 'reservations/**'
       - 'scripts/catalog.mjs'
+      - '.github/workflows/catalog.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: catalog
+  cancel-in-progress: false
 
 jobs:
   catalog:
@@ -21,12 +28,19 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: npm run catalog
-      - name: Commit updated catalog.json
+      - name: Publish catalog.json to the catalog branch
         run: |
-          if ! git diff --quiet catalog.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add catalog.json
-            git commit -m "chore(catalog): regenerate catalog.json"
-            git push
+          cp catalog.json "$RUNNER_TEMP/catalog.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth=1 origin catalog; then
+            git switch -C catalog FETCH_HEAD
+          else
+            git switch --orphan catalog
+          fi
+          cp "$RUNNER_TEMP/catalog.json" catalog.json
+          git add -f catalog.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(catalog): regenerate from $GITHUB_SHA"
+            git push origin catalog
           fi

@@ -24,6 +24,7 @@ Root scripts bundle tests, validate manifests, scan for secrets, generate `catal
 - `scripts/scan-secrets.mjs` — scans for bot tokens, API keys, `.env`/`.dev.vars`, and student numbers.
 - `scripts/engine-guard.mjs` — blocks student PRs from modifying `workers-engine*`, `lab/`, or root config.
 - `scripts/changed-bots.mjs` — lists changed bot slugs for matrix CI `wrangler deploy --dry-run`.
-- `scripts/catalog.mjs` — generates and verifies `catalog.json`.
+- `scripts/catalog.mjs` — generates `catalog.json`; CI publishes it to the `catalog` branch because `master` is protected.
+- `scripts/engine-guard.mjs` also lets Dependabot change workflow and package files, nothing else.
 - `scripts/sync-tgcloud.mjs` and `scripts/lib/tgcloud.mjs` — copy the shared library into each tgcloud project; `validate` checks them, see [[tgcloud#Telegram Serverless (tgcloud)#Checks and tests]].
 - `scripts/new-bot.mjs` — scaffolds a new bot under `bots/<slug>/` with both `workers/` and `tgcloud/`.

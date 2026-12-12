@@ -29,7 +29,10 @@ What stage 1 delivered: `createWorker` / `createBot` / `defineModule`; the built
 - [x] Cloudflare free-plan limits researched and documented (`knowledge/10`, `lat.md/limits.md`).
 - [x] Usage report `npm run usage`: quotas, CPU per Worker and Zero Trust seats with warnings; run by hand, nothing schedules it (PR #9).
 - [x] Telegram Serverless limits documented (`knowledge/11`); unpublished quotas are marked as such.
-- [ ] Open: split the `rce-watch` Workers alert task into batches (the serverless one already is); check that the catalog workflow can update `catalog.json` on protected `master` (the serverless hub reads that file).
+- [x] `rce-watch` Workers alerts go out in batches of 25 with flood-control waits.
+- [x] `catalog.json` is published to the `catalog` branch: a workflow cannot push to protected `master`, and the old PR check would have failed every `reserve:` PR.
+- [x] Engine guard accepts Dependabot changes to workflow and package files.
+- [ ] **Engine update de-duplication:** move it from KV to D1. It costs one KV write per update against 1,000 free writes a day, in every bot built on the engine.
 
 ## 1. What workers-lab is
 
@@ -271,7 +274,7 @@ Every row is a **module** on the engine.
 **Known gaps before or soon after launch**
 - First `rce-watch` cron run not yet checked against the 10 ms CPU limit.
 - `rce-watch` alerts are not batched: they fail beyond roughly 45 subscribed chats.
-- The catalog workflow pushes `catalog.json` to protected `master`; expected to be refused (untested).
+- `catalog.json` lives on the `catalog` branch (section 0).
 - `workers.qrofessor.com/` serves the Mini App's `index.html` instead of the landing page.
 - `/status` shows the reservation file's status and PR link; it does not query CI.
 

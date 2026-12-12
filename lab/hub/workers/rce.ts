@@ -18,9 +18,10 @@ export const hubRceWatch = defineModule({
   tasks: {
     notify: async (input: unknown, c: TaskContext) => {
       await rceWatch.tasks.notify(input, c);
-      const item = input as Advisory;
+      const item = input as Advisory & { cursor?: number };
       const env = c.env as typeof c.env & { HUB_GROUP_ID?: string; HUB_TOPIC_SECURITY?: string };
-      if (!item?.id || !env.HUB_GROUP_ID) return;
+      // rce-watch alerts in batches; only the first one (no cursor) posts to the group
+      if (!item?.id || item.cursor !== undefined || !env.HUB_GROUP_ID) return;
       await c.enqueue('sendTopicAlert', {
         chatId: Number(env.HUB_GROUP_ID),
         threadId: Number(env.HUB_TOPIC_SECURITY) || undefined,

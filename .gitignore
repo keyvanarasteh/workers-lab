@@ -16,6 +16,9 @@ lat.md/.cache/
 *.key
 .tgcloud/
 
+# generated; published to the `catalog` branch by CI
+catalog.json
+
 # local-only setup assets & drafts (never committed)
 .local-setup/
 

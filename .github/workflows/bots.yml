@@ -34,7 +34,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm run validate
-      - run: node scripts/catalog.mjs --check
+      # it must build; the Catalog workflow publishes it after the merge
+      - run: node scripts/catalog.mjs
       - run: node scripts/tasks.mjs --check
 
   dry-run:
