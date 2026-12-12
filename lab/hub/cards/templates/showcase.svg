@@ -25,13 +25,13 @@
   </g>
   <text x="96" y="96" font-size="18" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-weight="600" fill="#A78BFA" text-anchor="start" letter-spacing="1.8">SHOWCASE</text>
   <text x="96" y="168" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="54" font-weight="700" fill="#A78BFA" text-anchor="start">{{kind_label}}</text>
-  <text x="461" y="168" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="34" font-weight="500" fill="#94A3B8">#{{number}}</text>
+  <text x="461" y="168" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="50" font-weight="700" fill="#F8FAFC">#{{number}}</text>
   <g data-if="is_draft">
-    <text x="621" y="168" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#94A3B8" text-anchor="start">DRAFT</text>
+    <text x="660" y="168" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#94A3B8" text-anchor="start">DRAFT</text>
   </g>
-  <text x="96" y="240" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="43" font-weight="650" fill="#F8FAFC" text-anchor="start">{{title_line1}}</text>
+  <text x="96" y="232" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="34" font-weight="650" fill="#F8FAFC" text-anchor="start">{{title_line1}}</text>
   <g data-if="title_line2">
-    <text x="96" y="284" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="43" font-weight="650" fill="#F8FAFC" text-anchor="start">{{title_line2}}</text>
+    <text x="96" y="276" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="34" font-weight="650" fill="#F8FAFC" text-anchor="start">{{title_line2}}</text>
   </g>
   <path d="M88 385L1192 385" stroke="#263140" stroke-opacity="1" />
   <text x="88" y="419" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#E2E8F0">@{{author}}</text>
@@ -47,20 +47,20 @@
     <text x="1192" y="479" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#94A3B8" text-anchor="end">{{base_branch}}</text>
   </g>
   <g data-if="task_id">
-    <rect x="88" y="487" width="110" height="36" rx="7" fill="#172A3F" stroke="#334155" />
-    <text x="100" y="513" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="23" font-weight="700" fill="#A78BFA">{{task_id}}</text>
+    <rect x="88" y="495" width="122" height="40" rx="7" fill="#172A3F" stroke="#334155" />
+    <text x="101" y="524" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="26" font-weight="700" fill="#A78BFA">{{task_id}}</text>
   </g>
   <g data-if="files_changed">
-    <text x="228" y="513" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#E2E8F0">{{files_changed}} files</text>
+    <text x="234" y="525" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="31" font-weight="700" fill="#F8FAFC">{{files_changed}} files</text>
   </g>
   <g data-if="additions">
-    <text x="413" y="513" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#E2E8F0">+{{additions}}</text>
+    <text x="452" y="525" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="31" font-weight="700" fill="#F8FAFC">+{{additions}}</text>
   </g>
   <g data-if="deletions">
-    <text x="563" y="513" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#E2E8F0">−{{deletions}}</text>
+    <text x="616" y="525" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="31" font-weight="700" fill="#F8FAFC">−{{deletions}}</text>
   </g>
   <g data-if="commits">
-    <text x="713" y="513" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#E2E8F0">{{commits}} × commit</text>
+    <text x="780" y="525" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="31" font-weight="700" fill="#F8FAFC">{{commits}} × commit</text>
   </g>
   <g data-if="labels">
     <text x="88" y="560" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="22" font-weight="500" fill="#94A3B8">{{labels}}</text>
