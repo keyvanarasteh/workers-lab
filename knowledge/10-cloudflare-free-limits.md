@@ -105,5 +105,5 @@ relying on a number. "Daily" resets at 00:00 UTC. Quotas are **per account**, sh
 | 10 ms CPU | `rce-watch` parses CISA's KEV feed (about 1.9 MB) | About 3 ms on a laptop; **not yet measured on Cloudflare** | After a cron run, check the logs for "exceeded CPU" |
 | 50 subrequests | `rce-watch` `sendAlert` sends to every subscriber in one run | Fails beyond roughly 45 chats | Send in batches that re-enqueue, as `broadcast` does (25) |
 | 100,000 requests/day | `run_worker_first: true` in the bot templates | Every Mini App file counts as a request | Keep it only if the Worker must see each file |
-| Logs | `lab/hub/workers` has no `observability` block | The hub's errors are not stored | Enable it |
+| Logs | `observability` is on for the hub and the templates | 0.5 GB a day, kept 7 days | Never log tokens or whole updates |
 | 50 Access users | PIN sign-in for the school domain | Student 51 cannot sign in; BGT207 and MYO062 together may pass 50 | Turn on seat expiration, or keep students on Telegram sign-in |
