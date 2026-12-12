@@ -15,7 +15,7 @@ The hub combines a Workers bot, a Mini App and a Telegram Serverless twin on one
 
 Tasks are bundled from `tasks/tasks.json`; their status comes from `reservations/` on `master`.
 
-Reservations are read from GitHub at one commit and cached in KV for five minutes; a push webhook expires the cache. When they cannot be read, no task is shown as free.
+Reservations are read from GitHub at one commit and cached in D1 (`hub_cache`, not KV, whose daily write quota is small) for five minutes; a push webhook expires the cache. When they cannot be read, no task is shown as free.
 
 ## One cron
 

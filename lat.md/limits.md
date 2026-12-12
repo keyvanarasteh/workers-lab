@@ -10,7 +10,7 @@ Long work is split into batches that re-enqueue themselves, as the engine's broa
 
 ## Per day
 
-KV writes are the tightest daily quota: 1,000, one per Telegram update plus every cache refresh.
+KV writes are the tightest daily quota: 1,000 for the whole account, so update de-duplication, rate limits and the hub's reservation snapshot live in D1.
 
 Also 100,000 Worker requests, 100,000 D1 rows written and 10,000 queue operations. They reset at 00:00 UTC and are shared by all Workers of an account. A failed cache write must not fail a command, so [[lab-hub#Lab Hub#Catalog and reservations]] logs it and continues.
 
