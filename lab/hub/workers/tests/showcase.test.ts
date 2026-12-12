@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Env, TaskContext } from '@workers-lab/engine';
 import worker from '../worker';
 import { hubModule } from '../module';
-import { buildShowcasePost } from '../showcase';
+import { buildShowcasePost, fitHtml, visibleLength } from '../showcase';
 import { fakeCore } from '../../../../workers-engine/tests/fixtures/telegram';
 import { cacheDb } from './fake-d1';
 
@@ -280,4 +280,34 @@ test('showcase: over-long description is cut to 1024 chars for caption and falls
   assert.equal(api.sent('sendPhoto').length, 1);
   assert.equal(api.sent('sendMessage').length, 1);
   assert.match(String(api.sent('sendMessage')[0]!.text), /PR merged/);
+});
+
+test('showcase: Markdown in the description is rendered, and cut captions stay within the limit', () => {
+  const post = buildShowcasePost({
+    number: 90,
+    title: 'fix: `workflow_run` **now**',
+    merged: true,
+    head: { ref: 'fix/cards-workflow-run' },
+    user: { login: 'alice' },
+    body: [
+      'GitHub blocks `pull_request_target`, so `bots/<slug>` stays. **Note** <b>raw</b>',
+      '```sh',
+      'never shown',
+      '```',
+      '| a | table |',
+      `${'`code` word '.repeat(200)}`,
+    ].join('\n'),
+  });
+  assert.match(post.text, /<code>workflow_run<\/code> <b>now<\/b>/);
+  assert.match(post.text, /<code>pull_request_target<\/code>/);
+  assert.match(post.text, /<code>bots\/&lt;slug&gt;<\/code>/);
+  assert.match(post.text, /<b>Note<\/b> raw/);
+  assert.ok(!/never shown|table|cards-workflow-run/.test(post.text));
+  assert.ok(visibleLength(post.caption) <= 1024);
+  assert.match(post.caption, /…/);
+  for (const tag of ['code', 'b']) {
+    assert.equal(post.caption.split(`<${tag}>`).length, post.caption.split(`</${tag}>`).length, tag);
+  }
+  const long = fitHtml(`<b>${'x&amp;'.repeat(900)}</b>`, 1024);
+  assert.ok(visibleLength(long) <= 1024 && long.endsWith('…'));
 });

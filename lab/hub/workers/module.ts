@@ -28,7 +28,7 @@ import {
 } from './cards';
 import { deleteOwnCfAccount, getOwnCfUsage, saveOwnCfAccount, type CfAccountEnv } from './cf-accounts';
 import { pollForHub } from './rce';
-import { buildShowcasePost, isDependencyBot, type PullRequestPayload } from './showcase';
+import { buildShowcasePost, cut, fitHtml, isDependencyBot, renderMarkdown, type PullRequestPayload } from './showcase';
 
 export interface HubEnv extends Env {
   GITHUB_WEBHOOK_SECRET?: string;
@@ -129,8 +129,10 @@ const hubMyProgressEndpoint = defineEndpoint('hubMyProgress', async (_input: Rec
 });
 
 async function sendPost(input: GroupPost, c: TaskContext): Promise<void> {
-  const { chatId, threadId, text, fallbackText, media, linkPreview, silent } = input;
-  if (!chatId || !text) return;
+  const { chatId, threadId, media, linkPreview, silent } = input;
+  if (!chatId || !input.text) return;
+  const text = fitHtml(input.text, media?.length ? 1024 : 4096);
+  const fallbackText = input.fallbackText && fitHtml(input.fallbackText, 4096);
   // where and how every variant below is delivered
   const thread = {
     ...(threadId ? { message_thread_id: threadId } : {}),
@@ -378,7 +380,8 @@ export const hubModule = defineModule({
               });
             } else {
               const num = typeof pr.number === 'number' ? ` #${pr.number}` : '';
-              post.text = `<b>PR ${escapeHtml(action)}${num}</b>: ${escapeHtml(pr.title ?? '(untitled)')}\nby @${escapeHtml(pr.user?.login ?? 'unknown')}`;
+              const title = renderMarkdown(cut(pr.title ?? '(untitled)', 300));
+              post.text = `<b>PR ${escapeHtml(action)}${num}</b>: ${title}\nby @${escapeHtml(pr.user?.login ?? 'unknown')}`;
             }
             if (CARD_ACTIONS.has(action)) {
               const key = `pr:${pr.number ?? 0}:${action}:${pr.updated_at ?? delivery}`;

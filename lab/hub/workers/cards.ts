@@ -3,7 +3,7 @@
  * the `cards.yml` workflow renders its card and hands it back here, and the delayed task sends plain text if none came.
  */
 import { json, type Env } from '@workers-lab/engine';
-import { redactStudentNumbers, stripMentions, type PullRequestPayload, type ShowcaseMedia } from './showcase';
+import { cut, fitHtml, redactStudentNumbers, stripMentions, type PullRequestPayload, type ShowcaseMedia } from './showcase';
 
 export interface GroupPost {
   chatId: number;
@@ -43,21 +43,15 @@ const MAX_PNG = 1024 * 1024;
 // ---- card values: everything here is untrusted text from outside ----
 
 const clean = (value: string) =>
-  stripMentions(redactStudentNumbers(value)).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  stripMentions(redactStudentNumbers(value)).replace(/`|\*\*/g, '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-/** Cuts to `max` characters, ending with `…` when something was cut. */
-export function cut(value: string, max: number): string {
-  const chars = Array.from(value);
-  return chars.length <= max ? value : `${chars.slice(0, max - 1).join('').trimEnd()}…`;
-}
-
-/** Two card lines of 38 characters, broken at a space when there is one. */
-export function titleLines(title: string): CardProps {
+/** Two card lines of `width` characters, broken at a space when there is one; the second ends with `…` if cut. */
+export function titleLines(title: string, width = 50): CardProps {
   const chars = Array.from(clean(title) || '(untitled)');
-  if (chars.length <= 38) return { title_line1: chars.join('') };
-  const space = chars.slice(0, 39).lastIndexOf(' ');
-  const at = space > 0 ? space : 38;
-  return { title_line1: chars.slice(0, at).join(''), title_line2: cut(chars.slice(at).join('').trim(), 38) };
+  if (chars.length <= width) return { title_line1: chars.join('') };
+  const space = chars.slice(0, width + 1).lastIndexOf(' ');
+  const at = space > 0 ? space : width;
+  return { title_line1: chars.slice(0, at).join(''), title_line2: cut(chars.slice(at).join('').trim(), width) };
 }
 
 export function cardDate(date: Date): string {
@@ -79,7 +73,7 @@ export function prCard(pr: PullRequestPayload, action: string, now: Date): { tem
     : 'UPDATED';
   const count = (n?: number) => (typeof n === 'number' && n >= 0 && n < 1_000_000 ? String(n) : undefined);
   const branch = (ref?: string) => (ref ? cut(clean(ref), 40) : undefined);
-  const bot = pr.head?.ref?.match(/^(?:bot|feat|fix|submission)\/([a-z0-9][a-z0-9-]{1,39})$/i)?.[1];
+  const bot = pr.head?.ref?.match(/^(?:bot|submission)\/([a-z0-9][a-z0-9-]{1,39})$/i)?.[1];
   const labels = (pr.labels ?? []).slice(0, 3).map((l) => cut(clean(l.name ?? ''), 20)).filter(Boolean).join(' · ');
   return {
     template: pr.merged ? 'showcase' : reservation ? 'reservation' : 'pr',
@@ -109,7 +103,7 @@ export function alertProps(item: { id: string; title?: string; publishedAt?: str
   return compact({
     cve_id: cut(item.id.replace(/[^A-Za-z0-9-]/g, ''), 20),
     source: 'CISA KEV',
-    ...titleLines(item.title ?? item.id),
+    ...titleLines(item.title ?? item.id, 38), // the alert template's title is larger
     published: cardDate(Number.isNaN(published.getTime()) ? now : published),
   });
 }
@@ -211,7 +205,7 @@ async function upload(env: CardEnv, method: string, form: FormData): Promise<voi
 }
 
 async function sendWithCard(env: CardEnv, post: GroupPost, png: ArrayBuffer): Promise<void> {
-  const caption = post.caption ?? post.text;
+  const caption = fitHtml(post.caption ?? post.text, 1024);
   const form = () => {
     const f = new FormData();
     f.append('chat_id', String(post.chatId));

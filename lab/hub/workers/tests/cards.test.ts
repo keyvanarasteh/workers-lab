@@ -128,7 +128,8 @@ test('cards: without a card, or when Telegram refuses it, the text still goes ou
 
 test('cards: values are cut to fit and carry no mentions or student numbers', () => {
   const lines = titleLines(`reserve: ${'word '.repeat(30)}`);
-  assert.ok(Array.from(String(lines.title_line1)).length <= 38);
+  assert.ok(Array.from(String(lines.title_line1)).length <= 50);
+  assert.ok(Array.from(String(lines.title_line2)).length <= 50);
   assert.ok(String(lines.title_line2).endsWith('…'));
   const card = prCard({ number: 1, title: 'reserve: WPT-04 by @bob 220102001', user: { login: 'x' } }, 'opened', new Date(0));
   assert.equal(card.template, 'reservation');
