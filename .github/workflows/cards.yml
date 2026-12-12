@@ -1,11 +1,13 @@
 # Renders the image card of each group post and hands it to the hub, which sends it (lab/hub/cards/README.md).
-# pull_request_target runs this file from master, also for forks; it checks out master only and runs no pull
-# request code. Keep it that way.
+# GitHub blocks pull_request_target on public repositories, so pull requests run the empty "Cards trigger" workflow
+# and this one follows it. workflow_run runs this file from master, also for forks; it checks out master only and
+# takes nothing from the pull request. Keep it that way.
 name: Cards
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, closed, edited, ready_for_review, converted_to_draft]
+  workflow_run:
+    workflows: [Cards trigger]
+    types: [completed]
   schedule:
     - cron: '10 0,12 * * *' # security advisories (hub polls at 00 and 12 UTC)
     - cron: '5 9 * * *' # daily digest

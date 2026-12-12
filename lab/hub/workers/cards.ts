@@ -31,7 +31,7 @@ export interface CardEnv extends Env {
   GITHUB_REPO?: string;
 }
 
-/** Pull request actions the workflow runs for. Keep in step with `.github/workflows/cards.yml`. */
+/** Pull request actions the workflow runs for. Keep in step with `.github/workflows/cards-trigger.yml`. */
 export const CARD_ACTIONS = new Set([
   'opened', 'reopened', 'synchronize', 'closed', 'edited', 'ready_for_review', 'converted_to_draft',
 ]);

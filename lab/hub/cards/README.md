@@ -16,7 +16,8 @@ Other pull request actions (labels, assignees, reviews) and `/announce` stay tex
 A Worker has 10 ms of CPU on the free plan, too little to render a PNG. So:
 
 1. The hub records the post in D1 (`hub_cards`) and queues the text version with a delay.
-2. [`cards.yml`](../../../.github/workflows/cards.yml) runs `send.mjs`, which asks `GET /m/hub/card` what waits, renders
+2. A pull request runs the empty [`cards-trigger.yml`](../../../.github/workflows/cards-trigger.yml); then
+   [`cards.yml`](../../../.github/workflows/cards.yml) runs `send.mjs`, which asks `GET /m/hub/card` what waits, renders
    each card and `POST`s the PNG back.
 3. The hub sends the card with its caption. The delayed text task then finds the post already sent.
 
