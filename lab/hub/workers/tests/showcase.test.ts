@@ -122,6 +122,7 @@ test('showcase: merged PR with multiple GitHub media + YouTube proof queues albu
   const { core, api } = fakeCore();
   await hubModule.tasks!.sendTopicAlert(q0.input, makeTaskCtx(core, api));
   assert.equal(api.sent('sendMediaGroup').length, 1);
+  assert.equal(api.sent('sendMediaGroup')[0]!.disable_notification, true);
   assert.equal(api.sent('sendMessage').length, 0);
 });
 
@@ -159,6 +160,7 @@ test('showcase: merged PR without media sends text message with Drive proof prev
   assert.match(String(msg0.text), /PR merged/);
   assert.match(String(msg0.text), /drive\.google\.com/);
   assert.deepEqual(msg0.link_preview_options, { is_disabled: false });
+  assert.equal(msg0.disable_notification, true);
 });
 
 test('showcase: closed without merge goes to prs topic, and edited on merged PR posts nothing', async () => {
@@ -177,6 +179,7 @@ test('showcase: closed without merge goes to prs topic, and edited on merged PR 
   assert.equal(unmerged.queued.length, 1);
   const u0 = unmerged.queued[0]!;
   assert.equal(u0.input.threadId, 6);
+  assert.equal(u0.input.silent, true);
   assert.match(String(u0.input.text), /PR closed/);
 
   const editedMerged = await sendWebhook(

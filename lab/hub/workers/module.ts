@@ -295,6 +295,7 @@ export const hubModule = defineModule({
                     fallbackText: post.fallbackText,
                     media: post.media,
                     linkPreview: post.hasProofPreview,
+                    silent: true,
                   },
                   enqueuedAt: Date.now(),
                 });
@@ -308,6 +309,7 @@ export const hubModule = defineModule({
                   chatId: Number(hubEnv.HUB_GROUP_ID),
                   threadId: topicIdFor(hubEnv, 'prs'),
                   text,
+                  silent: true,
                 },
                 enqueuedAt: Date.now(),
               });
@@ -322,16 +324,21 @@ export const hubModule = defineModule({
 
   tasks: {
     sendTopicAlert: async (input: unknown, c: TaskContext) => {
-      const { chatId, threadId, text, fallbackText, media, linkPreview } = input as {
+      const { chatId, threadId, text, fallbackText, media, linkPreview, silent } = input as {
         chatId: number;
         threadId?: number;
         text: string;
         fallbackText?: string;
         media?: ShowcaseMedia[];
         linkPreview?: boolean;
+        silent?: boolean;
       };
       if (!chatId || !text) return;
-      const thread = threadId ? { message_thread_id: threadId } : {};
+      // where and how every variant below is delivered
+      const thread = {
+        ...(threadId ? { message_thread_id: threadId } : {}),
+        ...(silent ? { disable_notification: true } : {}),
+      };
 
       if (media && media.length > 0) {
         try {
