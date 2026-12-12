@@ -1,18 +1,24 @@
 # workers-lab — plan
 
-> Status: **confirmed 12.12.2026** with the recommended decisions D1–D9 (section 12). **Build deadline: Thursday 17.12.2026 23:59**, so the instructor has the morning of the 18.12 lesson to review and announce. Commits stay **local** (no remote, no push) until the instructor says otherwise.
+> Status: **confirmed 12.12.2026** with decisions D1–D9 (section 12). **Build deadline: Thursday 17.12.2026 23:59**, so the instructor has the morning of the 18.12 lesson to review and announce. Repo is live and branch-protected at `keyvanarasteh/workers-lab` (`master`).
 
-## 0. Progress (last update: 12.12.2026, paused at a stable point)
+## 0. Progress (last update: 12.12.2026)
 
 | Phase | State | Commit |
 |---|---|---|
 | P0 Governance | **done** | `c4e05d5` |
 | `lat.md` knowledge graph | **done** — 10 nodes (`lat check` green) | `e2641ad` |
-| P1 workers-engine | **done** — stage 1 + stage 2 (29/29 tests, `scripts/test.mjs`, `scripts/setup.mjs`, Mini App optional reminders, `workers-engine/README.md`, `bots/_template/workers/` dry-run green) | `55545bc`, `5708853` |
+| P1 workers-engine | **done** — 29/29 tests, `scripts/test.mjs`, `scripts/setup.mjs`, Mini App, `workers-engine/README.md`, `bots/_template/workers/` dry-run green | `55545bc`, `5708853` |
 | `.github/` templates & P8 settings | **done** — PR/issue templates, CODEOWNERS, Dependabot, CI `check`, P8 `SETTINGS.md`, `.local-setup/` git-ignored | `37174ce`, `77a16e2`, `54613be` |
-| P2 rce-watch & gateway | **done** — sanitized `reference/rce-watch/` & `reference/gateway/`, ported `bots/rce-watch/workers/` (`WRK-00`), 42/42 tests + 3 `wrangler deploy --dry-run` green (live alert test awaits throwaway bot token) | `974b3b7` |
-| P3 workers-engine-tgcloud | **done** — `workers-engine-tgcloud/` (`lib/`, `handlers/`, `endpoints/`, `tasks/`, `schema.js`, `app/`), `bots/_template/tgcloud/`, `bots/rce-watch/tgcloud/`, 51/51 tests green (one live `tgcloud push` awaits instructor go + test bot token) | P3 |
-| P4–P10 | not started (P10 = lab infrastructure, section 14) | — |
+| P2 rce-watch & gateway | **done** — sanitized `reference/rce-watch/` & `reference/gateway/`, ported `bots/rce-watch/workers/` (`WRK-00`), 42/42 tests + 3 `wrangler deploy --dry-run` green | `974b3b7` |
+| P3 workers-engine-tgcloud | **done** — `workers-engine-tgcloud/`, `bots/_template/tgcloud/`, `bots/rce-watch/tgcloud/`, 51/51 tests green | `e852931` |
+| P4 Schemas, scripts, CI | **done** — `schema/`, `reservations/`, `scripts/{validate,scan-secrets,changed-bots,engine-guard,catalog,new-bot}.mjs`, `catalog.json`, workflows | `66503ad` |
+| P5 Tasks + briefs | **done** — `tasks/tasks.json` (51 tasks) → `tasks/TASKS.md`, `CONTRIBUTING.md` Turkish briefs + 40-pt rubrics | `f36afb2` |
+| P6 Knowledge pages | **done** — `knowledge/00-overview.md` … `09-pentest-scope.md` + `README.md` | `ef8b8b2` |
+| P7 Final secret scan | **done** — `scan-secrets` + full `git log -p --all` clean (0 tokens, 0 private refs) | `6bafe3c` |
+| P8 Public repo & branch protection | **done** — `keyvanarasteh/workers-lab` live, About/topics & `master` protection applied | `e02f608` |
+| P9 Lesson site (`teaching/invisibles/`) | **done** — obfuscated Astro build merged via `keyvanarasteh/keyvanarasteh.github.io#5` | `1b49bd3` (pages repo) |
+| P10 Lab infrastructure (`lab/`) | **code ready** — `lab/hub/{workers,tgcloud,app,site}` built & tested (56/56); Workers hub deployed; **remaining:** Access, GitHub webhook, second-bot `tgcloud push` | `f42dc1e` |
 
 What stage 1 delivered: `createWorker` / `createBot` / `defineModule`; the built-in `basics` module (generated `/help`, new `/privacy` and `/forget`); the optional `reminders` module as the in-engine example of the whole contract; admin routes behind `ADMIN_TOKEN`; PIN sign-in through a verified Access JWT; `allowed_updates` computed from the bot; SSRF guard `isPublicTarget`; merged schema `0001_engine.sql`. History holds no private names (checked with grep over `git log -p`).
 
@@ -242,12 +248,9 @@ Every row is a **module** on the engine.
 - [x] **P7 Final secret scan** over the whole history (`scan-secrets` 261 files clean + 22,936-line `git log -p --all` history scan clean: 0 tokens, 0 secret files, 0 private references; `gitleaks` action wired in `.github/workflows/secrets.yml`).
 - [x] **P8 (done):** public GitHub repo `keyvanarasteh/workers-lab` created, `master` pushed, About/topics and `master` branch protection applied (`SETTINGS.md`: `check`, CODEOWNERS review, conversation resolution, no force push).
 - [x] **P10 Lab infrastructure** (section 14): `lab/hub/{workers,tgcloud,app,site}` built and tested on the engine (including `/privacy`, `/m/hub/github`, Mini App catalog, and `tgcloud` twin) with Cloudflare D1/KV/Queue IDs configured; live deploy/setup awaits instructor go.
-- [x] **P9 Lesson site ("Görünmeyen Duvarlar"), obfuscated, on GitHub Pages.** Built with `--base /teaching/invisibles`, client JS obfuscated (`javascript-obfuscator`), HTML comments stripped, 372 root-relative paths rewritten to `/teaching/invisibles/`, no source maps, committed (`1b49bd3`), pushed to `feat/teaching-invisibles`, and PR opened at `keyvanarasteh/keyvanarasteh.github.io#5`.
-  - Build with the subpath as Astro `base`, so every asset and the `/tr/` `/en/` routes resolve under it.
-  - Obfuscate the client JavaScript bundles; minify HTML/CSS; ship **no source maps**, no comments and no internal paths, account names or ids in the output.
-  - Check: both locales open, every page and asset loads (no 404s), slides and animations work on desktop and phone, the browser console is clean, and a grep of the output finds no private names or ids.
-  - Deliver as a branch + PR in the GitHub Pages repo (that repo merges through PRs). **Push and merge only with the instructor's approval.**
-  - Honest limit: obfuscation slows copying of the code; the text and images on a public page can still be read and saved.
+- [x] **P9 Lesson site ("Görünmeyen Duvarlar"), obfuscated, on GitHub Pages.** Merged via `keyvanarasteh/keyvanarasteh.github.io#5` (`1b49bd3`) under `/teaching/invisibles/` (TR + EN, client JS obfuscated, HTML comments stripped, no source maps, no private IDs). Honest limit: obfuscation slows copying of the code; the text and images on a public page can still be read and saved.
+- [x] **P10 Workers hub deployed** 12.12.2026 on `workers.qrofessor.com` (D1 migrations, secrets, webhook setup, `inSync`).
+- [ ] **Remaining launch steps:** redeploy the hub after the catalog/status/cron changes (needs one free cron trigger), Cloudflare Access (I4), GitHub webhook (I6), `tgcloud push` `lab/hub/tgcloud` with a second bot token (I5), BotFather launch settings, `os-lab` topics and cross-links, open the group to students.
 
 ### 11.1 Remaining work, in order (detailed)
 

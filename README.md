@@ -20,7 +20,11 @@ not location. workers-lab is where you build that: small, serverless systems tha
 open ports, and tell you on Telegram when something happens.
 
 It is the final-project lab of **BGT207 Güvenlik Duvarı Çözümleri** (İstinye Üniversitesi) and a sibling of
-[os-lab](https://github.com/keyvanarasteh/os-lab). Anyone may use it and contribute.
+[os-lab](https://github.com/keyvanarasteh/os-lab). Anyone may use it and contribute. Its live hub is [workers.qrofessor.com](https://workers.qrofessor.com) and
+[@qworkersbot](https://t.me/qworkersbot).
+
+Want the local side too (firewall, Linux, Windows and Android security labs on your own computer)? See
+[os-lab](https://github.com/keyvanarasteh/os-lab).
 
 ## What you get without writing code
 
