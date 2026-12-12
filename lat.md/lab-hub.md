@@ -23,6 +23,8 @@ Tasks are bundled from `tasks/tasks.json`; their status comes from `reservations
 
 Reservations are read from GitHub at one commit and cached in D1 (`hub_cache`, not KV, whose daily write quota is small) for five minutes; a push webhook expires the cache. When they cannot be read, no task is shown as free.
 
+The Mini App (`lab/hub/app/`) has a page per task (`#/task/<ID>`: brief, holders, finished bot) and a contributors page (`#/contributors`). Finished bots come from `catalog.json` on the `catalog` branch, contributors from GitHub; both are cached in `hub_cache`. Its content policy allows no outside images, so people show as initials.
+
 ## One cron
 
 The free plan allows five cron triggers per account, so the hub registers one, at 00, 03, 09 and 12 UTC: `rce-watch` at 00 and 12, the engine cleanup at 03, the digest at 09.

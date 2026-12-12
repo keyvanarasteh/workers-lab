@@ -13,7 +13,7 @@ import {
   type Env,
   type TaskContext,
 } from '@workers-lab/engine';
-import { expireReservations, fetchPrCiStatus, itemsOf, loadCatalog, TASKS, type CatalogItem } from './catalog';
+import { expireReservations, fetchPrCiStatus, itemsOf, loadCatalog, loadContributors, loadTask, TASKS, type CatalogItem } from './catalog';
 import {
   CARD_ACTIONS,
   cardDate,
@@ -130,6 +130,15 @@ const hubMyProgressEndpoint = defineEndpoint('hubMyProgress', async (_input: Rec
   const github = await watchedHandle(c.env.DB, c.user.id);
   const { live, items } = await loadCatalog(c.env as HubEnv);
   return { ok: true, userId: c.user.id, github, live, items: github ? itemsOf(items, github) : [] };
+});
+
+const hubTaskEndpoint = defineEndpoint('hubTask', async (input: Record<string, unknown>, c: EndpointContext) => {
+  const page = await loadTask(c.env as HubEnv, String(input.id ?? ''));
+  return page ? { ok: true, ...page } : { ok: false };
+});
+
+const hubContributorsEndpoint = defineEndpoint('hubContributors', async (_input: Record<string, unknown>, c: EndpointContext) => {
+  return { ok: true, ...(await loadContributors(c.env as HubEnv)) };
 });
 
 /** Sends a post without a card; returns the ids of the messages it became. */
@@ -314,6 +323,8 @@ export const hubModule = defineModule({
   endpoints: {
     hubCatalog: hubCatalogEndpoint,
     hubMyProgress: hubMyProgressEndpoint,
+    hubTask: hubTaskEndpoint,
+    hubContributors: hubContributorsEndpoint,
     saveCfAccount: defineEndpoint('saveCfAccount', async (input: unknown, c: EndpointContext) => {
       const body = (input ?? {}) as { accountId?: string; token?: string };
       const env = c.env as CfAccountEnv;
