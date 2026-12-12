@@ -14,6 +14,7 @@ import {
 } from '@workers-lab/engine';
 import { expireReservations, loadCatalog, TASKS, type CatalogItem } from './catalog';
 import { pollForHub } from './rce';
+import { buildShowcasePost, isDependencyBot, type PullRequestPayload, type ShowcaseMedia } from './showcase';
 
 export interface HubEnv extends Env {
   GITHUB_WEBHOOK_SECRET?: string;
@@ -257,20 +258,38 @@ export const hubModule = defineModule({
         }
 
         if (hubEnv.HUB_GROUP_ID && hubEnv.TASKS) {
-          const pr = payload.pull_request as { title?: string; merged?: boolean; user?: { login?: string } } | undefined;
+          const pr = payload.pull_request as PullRequestPayload | undefined;
           const action = typeof payload.action === 'string' ? payload.action : '';
           if (event === 'pull_request' && pr) {
-            const topicKey = pr.merged ? 'showcase' : 'prs';
-            const text = `<b>PR ${escapeHtml(action)}</b>: ${escapeHtml(pr.title ?? '(untitled)')}\nby @${escapeHtml(pr.user?.login ?? 'unknown')}`;
-            await hubEnv.TASKS.send({
-              name: 'sendTopicAlert',
-              input: {
-                chatId: Number(hubEnv.HUB_GROUP_ID),
-                threadId: topicIdFor(hubEnv, topicKey),
-                text,
-              },
-              enqueuedAt: Date.now(),
-            });
+            if (pr.merged) {
+              if (action === 'closed' && !isDependencyBot(pr.user)) {
+                const post = buildShowcasePost(pr);
+                await hubEnv.TASKS.send({
+                  name: 'sendTopicAlert',
+                  input: {
+                    chatId: Number(hubEnv.HUB_GROUP_ID),
+                    threadId: topicIdFor(hubEnv, 'showcase'),
+                    text: post.text,
+                    fallbackText: post.fallbackText,
+                    media: post.media,
+                    linkPreview: post.hasProofPreview,
+                  },
+                  enqueuedAt: Date.now(),
+                });
+              }
+            } else if (!isDependencyBot(pr.user)) {
+              const num = typeof pr.number === 'number' ? ` #${pr.number}` : '';
+              const text = `<b>PR ${escapeHtml(action)}${num}</b>: ${escapeHtml(pr.title ?? '(untitled)')}\nby @${escapeHtml(pr.user?.login ?? 'unknown')}`;
+              await hubEnv.TASKS.send({
+                name: 'sendTopicAlert',
+                input: {
+                  chatId: Number(hubEnv.HUB_GROUP_ID),
+                  threadId: topicIdFor(hubEnv, 'prs'),
+                  text,
+                },
+                enqueuedAt: Date.now(),
+              });
+            }
           }
         }
 
@@ -281,13 +300,61 @@ export const hubModule = defineModule({
 
   tasks: {
     sendTopicAlert: async (input: unknown, c: TaskContext) => {
-      const { chatId, threadId, text } = input as { chatId: number; threadId?: number; text: string };
+      const { chatId, threadId, text, fallbackText, media, linkPreview } = input as {
+        chatId: number;
+        threadId?: number;
+        text: string;
+        fallbackText?: string;
+        media?: ShowcaseMedia[];
+        linkPreview?: boolean;
+      };
       if (!chatId || !text) return;
+      const thread = threadId ? { message_thread_id: threadId } : {};
+
+      if (media && media.length > 0) {
+        try {
+          if (media.length === 1) {
+            const item = media[0]!;
+            if (item.type === 'video') {
+              await c.api.call('sendVideo', {
+                chat_id: chatId,
+                video: item.url,
+                caption: text,
+                parse_mode: 'HTML',
+                ...thread,
+              });
+            } else {
+              await c.api.call('sendPhoto', {
+                chat_id: chatId,
+                photo: item.url,
+                caption: text,
+                parse_mode: 'HTML',
+                ...thread,
+              });
+            }
+          } else {
+            await c.api.call('sendMediaGroup', {
+              chat_id: chatId,
+              media: media.slice(0, 10).map((m, i) => ({
+                type: m.type,
+                media: m.url,
+                ...(i === 0 ? { caption: text, parse_mode: 'HTML' } : {}),
+              })),
+              ...thread,
+            });
+          }
+          return;
+        } catch {
+          // Telegram refused a file or URL — fall back to sending the text post.
+        }
+      }
+
       await c.api.sendMessage({
         chat_id: chatId,
-        text,
+        text: fallbackText ?? text,
         parse_mode: 'HTML',
-        ...(threadId ? { message_thread_id: threadId } : {}),
+        ...(linkPreview ? { link_preview_options: { is_disabled: false } } : {}),
+        ...thread,
       });
     },
   },
