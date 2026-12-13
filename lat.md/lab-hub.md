@@ -19,6 +19,8 @@ A Worker cannot render a PNG within the free CPU limit, so `lab/hub/workers/card
 
 A pull request is posted when it is opened, reopened, marked ready or draft, closed or merged; pushes and description edits post nothing.
 
+Every group post ends with hashtags (kind, PR number, task, author, bot) so the group can be searched; the text is cut to fit, never the tags.
+
 ## Catalog and reservations
 
 Tasks are bundled from `tasks/tasks.json`; their status comes from `reservations/` on `master`. Tasks marked `open` (the own-idea tracks) stay available and list everyone who joined.

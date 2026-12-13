@@ -12,6 +12,15 @@ The hub posts to the `workers-lab` group as the main bot. These posts carry an i
 Other pull request actions (new commits, description edits, labels, assignees, reviews) post nothing. `/announce` stays
 text only. CI results are not posted.
 
+Every post ends with hashtags, under its text or its caption:
+
+| Post | Tags |
+|:--|:--|
+| pull request | `#pr`, what happened (`#opened`, `#reopened`, `#ready`, `#draft`, `#closed`, `#merged`), `#reservation` or `#showcase`, then `#pr_55`, `#WRK_04`, `#by_<login>`, `#bot_<slug>` when known |
+| daily digest | `#digest` |
+| advisory | `#security #rce #CVE_2026_1234` |
+| `/announce` | `#announce` |
+
 ## How a card is sent
 
 A Worker has 10 ms of CPU on the free plan, too little to render a PNG. So:

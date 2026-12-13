@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Env, TaskContext } from '@workers-lab/engine';
 import worker from '../worker';
 import { hubModule } from '../module';
-import { buildShowcasePost, fitHtml, visibleLength } from '../showcase';
+import { buildShowcasePost, fitHtml, visibleLength, hashtags, tagged } from '../showcase';
 import { fakeCore } from '../../../../workers-engine/tests/fixtures/telegram';
 import { cacheDb } from './fake-d1';
 
@@ -129,6 +129,8 @@ test('showcase: merged PR with multiple GitHub media + YouTube proof queues albu
   await hubModule.tasks!.sendTopicAlert(q0.input, makeTaskCtx(core, api));
   assert.equal(api.sent('sendMediaGroup').length, 1);
   assert.equal(api.sent('sendMediaGroup')[0]!.disable_notification, true);
+  const sentMedia = api.sent('sendMediaGroup')[0]!.media as { caption?: string }[];
+  assert.ok(sentMedia[0]!.caption!.endsWith('\n\n#pr #merged #showcase #pr_42 #WRK_03 #by_student1 #bot_cert_watch'));
   assert.equal(api.sent('sendMessage').length, 0);
 });
 
@@ -178,6 +180,25 @@ test('showcase: pushes, description edits and labels on an open pull request pos
     assert.equal(res.status, 200);
     assert.equal(queued.length, 0, action);
   }
+});
+
+test('showcase: group posts carry hashtags that survive cutting', async () => {
+  const { queued } = await sendWebhook(
+    {
+      action: 'opened',
+      pull_request: { number: 55, title: 'reserve: WRK-04', merged: false, user: { login: 'some-student' } },
+    },
+    'del-tags'
+  );
+  const tags = '#pr #opened #reservation #pr_55 #WRK_04 #by_some_student';
+  assert.equal(queued[0]!.input.tags, tags);
+  const { core, api } = fakeCore();
+  await hubModule.tasks!.sendTopicAlert(queued[0]!.input, makeTaskCtx(core, api));
+  assert.ok(String(api.sent('sendMessage')[0]!.text).endsWith(`\n\n${tags}`));
+
+  const long = tagged('x'.repeat(5000), tags, 1024);
+  assert.ok(long.length <= 1024 && long.endsWith(`…\n\n${tags}`));
+  assert.equal(hashtags('2026', 'CVE-2026-1234', undefined, 'by_220102001-x'), '#CVE_2026_1234');
 });
 
 test('showcase: closed without merge goes to prs topic, and edited on merged PR posts nothing', async () => {
