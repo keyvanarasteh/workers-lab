@@ -4,23 +4,16 @@
   "name": "SkillWall",
   "course": "BGT207",
   "author": {
-    "name": "Your Name",
+    "name": "Yusuf Yılmaz",
     "github": "yusufiyilmaz"
   },
-  "summary": "Short one-sentence description of what your bot does.",
-  "platforms": [
-    "workers",
-    "tgcloud"
-  ],
-  "features": [
-    "kv",
-    "cron",
-    "callbacks"
-  ],
-  "commands": [
-    "ping"
-  ],
+  "summary": "Pre-install firewall for AI agent skills (SKILL.md) and MCP manifests: blocks invisible-Unicode tool poisoning, prompt injection, remote code execution and secret exfiltration before an agent loads the file.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "ai", "cron", "callbacks", "endpoints", "miniapp"],
+  "commands": ["inspect", "policy", "allowlist", "logs"],
   "dataStored": [
-    "skillwall_items table (chat_id, created_at) — cleared by /forget"
+    "skillwall_inspections table (user_id, source, file name, kind, decision, risk score, capability tags, finding codes, size, created_at) — never the file content; deleted after 30 days and by /forget",
+    "skillwall_policy table (policy toggles, updated_by) — owner settings",
+    "skillwall_allowlist table (allowed hosts, added_by) — owner settings"
   ]
 }

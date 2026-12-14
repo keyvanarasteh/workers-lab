@@ -32,8 +32,9 @@
       { "queue": "REPLACE_WITH_QUEUE_NAME", "max_batch_size": 10, "max_retries": 0 }
     ]
   },
+  "ai": { "binding": "AI" },
   "triggers": {
-    "crons": ["0 3 * * *"]
+    "crons": ["0 3 * * *", "0 6 * * *"]
   },
   "vars": {
     "PUBLIC_URL": "https://REPLACE_WITH_WORKER_URL",

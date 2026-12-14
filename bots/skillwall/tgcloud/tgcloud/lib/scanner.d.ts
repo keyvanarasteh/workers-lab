@@ -1,0 +1,52 @@
+// Types for scanner.js, so the Workers half (TypeScript) can import the same file.
+
+export type Decision = 'ALLOW' | 'WARN' | 'BLOCK';
+
+export interface Finding {
+  code: string;
+  line: number;
+  detail: string;
+}
+
+export interface Policy {
+  blockInvisible: boolean;
+  blockRemoteExec: boolean;
+  blockExfil: boolean;
+  blockInjection: boolean;
+  warnScore: number;
+  blockScore: number;
+  egressDomains: string[];
+}
+
+export interface InspectInput {
+  name?: unknown;
+  kind?: unknown;
+  content?: unknown;
+}
+
+export type InspectResult =
+  | { ok: false; status: 400 | 413; error: string }
+  | {
+      ok: true;
+      status: 200 | 403;
+      name: string;
+      kind: 'skill' | 'mcp';
+      size: number;
+      decision: Decision;
+      riskScore: number;
+      capabilities: string[];
+      findings: Finding[];
+      findingCodes: string[];
+      hidden: string;
+    };
+
+export const MAX_BYTES: number;
+export const DEFAULT_POLICY: Readonly<Policy>;
+export function inspect(input: InspectInput | null | undefined, policy?: Partial<Policy>): InspectResult;
+export function normalizePolicy(policy?: Partial<Policy>): Policy;
+export function utf8Length(text: string): number;
+export function decodeBase64(s: string): string;
+export function hostOf(url: string): string;
+export function hostAllowed(host: string, domains: string[]): boolean;
+export function stripInvisible(text: string): string;
+export function decide(findings: Finding[], policy: Policy): { decision: Decision; riskScore: number };
