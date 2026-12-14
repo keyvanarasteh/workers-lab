@@ -111,6 +111,14 @@
       "slug": "uptime-incident-sentinel"
     },
     {
+      "id": "WRK-05",
+      "github": "kkaanozturk",
+      "status": "reserved",
+      "date": "2026-12-13",
+      "course": "BGT207",
+      "slug": "ct-ip-reputation-monitor"
+    },
+    {
       "id": "WRK-10",
       "github": "ilknurbagci",
       "status": "reserved",
