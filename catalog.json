@@ -79,6 +79,14 @@
       "slug": "scope-sentinel"
     },
     {
+      "id": "WRK-01",
+      "github": "iremysv",
+      "status": "reserved",
+      "date": "2026-12-13",
+      "course": "BGT207",
+      "slug": "firewall-log-alarm"
+    },
+    {
       "id": "WRK-03",
       "github": "apo536098-wq",
       "status": "reserved",
