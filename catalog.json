@@ -119,6 +119,14 @@
       "slug": "ct-ip-reputation-monitor"
     },
     {
+      "id": "WRK-08",
+      "github": "Pireburak",
+      "status": "reserved",
+      "date": "2026-12-13",
+      "course": "BGT207",
+      "slug": "gokhan"
+    },
+    {
       "id": "WRK-10",
       "github": "ilknurbagci",
       "status": "reserved",
