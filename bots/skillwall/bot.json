@@ -1,0 +1,26 @@
+{
+  "id": "WRK-30",
+  "slug": "skillwall",
+  "name": "SkillWall",
+  "course": "BGT207",
+  "author": {
+    "name": "Your Name",
+    "github": "yusufiyilmaz"
+  },
+  "summary": "Short one-sentence description of what your bot does.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "kv",
+    "cron",
+    "callbacks"
+  ],
+  "commands": [
+    "ping"
+  ],
+  "dataStored": [
+    "skillwall_items table (chat_id, created_at) — cleared by /forget"
+  ]
+}
