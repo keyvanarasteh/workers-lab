@@ -135,6 +135,14 @@
       "slug": "gokhan"
     },
     {
+      "id": "WRK-09",
+      "github": "GvnTech-cmd",
+      "status": "reserved",
+      "date": "2026-12-14",
+      "course": "BGT207",
+      "slug": "firewall-policy-linter"
+    },
+    {
       "id": "WRK-10",
       "github": "ilknurbagci",
       "status": "reserved",
