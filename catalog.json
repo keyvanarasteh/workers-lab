@@ -135,6 +135,14 @@
       "slug": "artifact-integrity-vault"
     },
     {
+      "id": "WRK-11",
+      "github": "Bthn-celik",
+      "status": "reserved",
+      "date": "2026-12-14",
+      "course": "BGT207",
+      "slug": "secret-leak-sentinel"
+    },
+    {
       "id": "WRK-13",
       "github": "denizpekova",
       "status": "reserved",
