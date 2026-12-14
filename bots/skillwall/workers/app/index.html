@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <!-- Filled in by the worker: the bot's username and numeric id (both public). -->
+  <meta name="tg-bot" content="">
+  <meta name="tg-bot-id" content="">
+  <!-- Empty on Cloudflare (POST /tg/api/<name>); "tgcloud" in the Telegram Serverless build. -->
+  <meta name="tg-api" content="">
+  <title>SkillWall</title>
+  <link rel="stylesheet" href="app.css?v=1">
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="app.js?v=1" defer></script>
+</head>
+<body>
+  <main>
+    <p class="eyebrow" data-i18n="eyebrow">Görünmeyen Duvarlar</p>
+    <h1>🧱 SkillWall</h1>
+    <p class="muted" data-i18n="lead"></p>
+
+    <section id="outside" hidden>
+      <p data-i18n="telegram_only"></p>
+    </section>
+
+    <section id="panel" hidden>
+      <h2 data-i18n="scenarios"></h2>
+      <div class="scenarios">
+        <button type="button" data-demo="clean" data-i18n="demo_clean"></button>
+        <button type="button" data-demo="warn" data-i18n="demo_warn"></button>
+        <button type="button" data-demo="hidden" data-i18n="demo_hidden"></button>
+        <button type="button" data-demo="exfil" data-i18n="demo_exfil"></button>
+      </div>
+
+      <h2 data-i18n="own_file"></h2>
+      <form id="scan-form" autocomplete="off">
+        <div class="row">
+          <input id="name" maxlength="100" aria-label="name" data-i18n-placeholder="name_ph">
+          <select id="kind" aria-label="kind">
+            <option value="skill">SKILL.md</option>
+            <option value="mcp">MCP JSON</option>
+          </select>
+        </div>
+        <textarea id="content" rows="8" maxlength="15000" aria-label="content" data-i18n-placeholder="content_ph"></textarea>
+        <button id="scan" type="submit" class="primary" data-i18n="scan"></button>
+      </form>
+    </section>
+
+    <section id="result" hidden>
+      <div id="verdict" class="verdict"></div>
+      <div class="meter"><div id="meter-fill"></div></div>
+      <p id="file" class="muted small"></p>
+      <div id="hidden-box" class="hidden-box" hidden>
+        <p class="small"><b data-i18n="hidden_title"></b></p>
+        <p id="hidden-text" class="mono"></p>
+      </div>
+      <ul id="findings"></ul>
+      <p id="caps" class="small"></p>
+      <p id="ai" class="ai" hidden></p>
+    </section>
+
+    <p id="error" class="error" role="alert" hidden></p>
+    <p class="muted small" data-i18n="privacy"></p>
+  </main>
+</body>
+</html>

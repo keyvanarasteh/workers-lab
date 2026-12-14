@@ -179,3 +179,14 @@ test('a finding in hidden text is shown as "in the hidden text", not as a line n
   assert.match(text, /sw_where_hidden/);
   assert.ok(!/sw_line 4/.test(text));
 });
+
+test('Mini App endpoint: inspects, records as miniapp, and refuses bad input with a 400', async () => {
+  const { core, db } = setup();
+  const endpoint = skillwall.endpoints!.inspect!;
+  const ctx = { ...core, user: { id: 42, is_bot: false, first_name: 'Ada', language_code: 'en' }, via: 'miniapp', email: null } as never;
+  const out = (await endpoint({ name: 'x.md', kind: 'skill', content: EXFIL }, ctx)) as { decision: string; id: number };
+  assert.equal(out.decision, 'BLOCK');
+  const insert = db.statements.find((s) => /INSERT INTO skillwall_inspections/.test(s.sql));
+  assert.equal(insert?.binds[1], 'miniapp');
+  await assert.rejects(endpoint({ kind: 'skill', content: '' }, ctx), (e: { status?: number }) => e.status === 400);
+});
