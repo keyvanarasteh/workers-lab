@@ -4,8 +4,11 @@ export type Decision = 'ALLOW' | 'WARN' | 'BLOCK';
 
 export interface Finding {
   code: string;
+  /** 1-based line in the file; 0 when the finding is in text the scanner decoded (see `where`) */
   line: number;
   detail: string;
+  /** set when `line` is 0: hidden (Unicode tags), decoded (base64) or mcp (a JSON string value) */
+  where?: 'hidden' | 'decoded' | 'mcp';
 }
 
 export interface Policy {

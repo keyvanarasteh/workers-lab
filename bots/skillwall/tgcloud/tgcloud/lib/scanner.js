@@ -445,6 +445,30 @@ export function inspect(input, policy) {
   const caps = scanCapabilities(all, p);
   findings.push(...caps.findings);
 
+  // Line numbers past the end of the file belong to text the scanner added for scanning
+  // (MCP string values, the decoded hidden text, decoded base64): say where instead of a
+  // line number that does not exist in the file.
+  const countLines = (s) => s.split('\n').length;
+  const fileLines = countLines(content);
+  const visibleLines = countLines(visible);
+  const hiddenEnd = inv.hidden ? visibleLines + 1 + countLines(inv.hidden) : visibleLines;
+  for (const f of findings) {
+    if (f.line <= fileLines) continue;
+    f.where = f.line <= visibleLines ? 'mcp' : f.line <= hiddenEnd ? 'hidden' : 'decoded';
+    f.line = 0;
+  }
+  // the same threat found twice (raw JSON and its extracted strings) is reported once
+  const unique = [];
+  const kept = new Set();
+  for (const f of findings) {
+    const key = f.code + '\u0000' + f.detail;
+    if (kept.has(key)) continue;
+    kept.add(key);
+    unique.push(f);
+  }
+  findings.length = 0;
+  findings.push(...unique);
+
   // 5. decision
   const { decision, riskScore } = decide(findings, p);
 

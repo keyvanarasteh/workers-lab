@@ -160,6 +160,10 @@ export async function explain(env: Env, r: Inspected, locale: string): Promise<s
 
 const ICON = { ALLOW: '✅', WARN: '⚠️', BLOCK: '⛔' } as const;
 
+/** "line 3", or where a finding was found when it is not on a line of the file. */
+export const place = (f: { line: number; where?: string }, t: AppContext['t']) =>
+  f.line > 0 ? `${t('sw_line')} ${f.line}` : t(`sw_where_${f.where ?? 'hidden'}`);
+
 export function formatResult(r: Inspected, t: AppContext['t'], aiText: string | null): string {
   const lines = [
     `${ICON[r.decision]} <b>SkillWall — ${r.decision}</b> (risk ${r.riskScore}/100)`,
@@ -168,7 +172,7 @@ export function formatResult(r: Inspected, t: AppContext['t'], aiText: string | 
   const shown = r.findings.filter((f) => f.code !== 'SECRET_PATH_MENTION');
   if (shown.length) {
     lines.push('', t('sw_findings'));
-    for (const f of shown.slice(0, 5)) lines.push(`• <code>${f.code}</code> (${t('sw_line')} ${f.line}): ${escapeHtml(f.detail)}`);
+    for (const f of shown.slice(0, 5)) lines.push(`• <code>${f.code}</code> (${place(f, t)}): ${escapeHtml(f.detail)}`);
     if (shown.length > 5) lines.push(t('sw_more', { n: shown.length - 5 }));
   } else {
     lines.push('', t('sw_clean'));
@@ -390,13 +394,13 @@ export default defineModule({
       // findings are confidential: only the user who ran the scan, or an owner
       if (!row || (row.user_id !== c.userId && !isGlobalAdmin(c))) return c.answer(c.t('sw_not_found'), { show_alert: true });
       await c.answer();
-      let findings: { code: string; line: number; detail: string }[] = [];
+      let findings: { code: string; line: number; detail: string; where?: string }[] = [];
       try {
         findings = JSON.parse(row.findings);
       } catch {
         findings = [];
       }
-      const lines = findings.map((f) => `• <code>${escapeHtml(f.code)}</code> (${c.t('sw_line')} ${f.line}): ${escapeHtml(f.detail)}`);
+      const lines = findings.map((f) => `• <code>${escapeHtml(f.code)}</code> (${place(f, c.t)}): ${escapeHtml(f.detail)}`);
       return c.reply(`#${id} <code>${escapeHtml(row.name)}</code> — ${escapeHtml(row.decision)}\n${lines.join('\n') || c.t('sw_clean')}`);
     });
 
