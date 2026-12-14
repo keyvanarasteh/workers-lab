@@ -71,6 +71,14 @@
       "slug": "pentest-findings-manager"
     },
     {
+      "id": "WPT-07",
+      "github": "Bthn-celik",
+      "status": "reserved",
+      "date": "2026-12-14",
+      "course": "MYO062",
+      "slug": "os-lab-telemetry-bridge"
+    },
+    {
       "id": "WPT-20",
       "github": "Winslowe",
       "status": "reserved",
