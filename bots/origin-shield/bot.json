@@ -1,0 +1,21 @@
+{
+  "id": "WRK-30",
+  "slug": "origin-shield",
+  "name": "Origin Shield",
+  "course": "BGT207",
+  "author": {
+    "name": "Mahmut Çirka",
+    "github": "mahmutcirka"
+  },
+  "summary": "Edge-to-origin firewall posture and WAF-bypass guard with passive DoH cloaking audits, Cloudflare CIDR drift tracking, UFW/nftables/Nginx mTLS rule generation, bypass linting, and a Mini App console.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "kv", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": ["allow", "audit", "genfw", "lintfw", "cidrs", "report"],
+  "dataStored": [
+    "os_domains table (domain, added_by, last_score, last_grade, muted_until, timestamps) — cleared by /forget",
+    "os_audits table (domain, actor_id, score, grade, cloaked, findings_json, created_at) — 30d retention, cleared by /forget",
+    "os_cidr_snapshots table (sha256/fingerprint, ipv4_count, ipv6_count, cidrs_json, created_at) — public Cloudflare CIDR baselines",
+    "os_audit_log table (actor_id, action, target, decision, detail, created_at) — 30d retention, cleared by /forget",
+    "CACHE KV keys os:cf:cidrs (12h TTL) and os:report:<domain> (6h TTL)"
+  ]
+}
