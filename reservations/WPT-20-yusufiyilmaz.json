@@ -1,0 +1,10 @@
+{
+  "id": "WPT-20",
+  "name": "Yusuf Yılmaz",
+  "github": "yusufiyilmaz",
+  "course": "MYO062",
+  "slug": "authdiff",
+  "note": "AuthDiff — cross-role authorization tester (BOLA/BFLA/field leak/verb bypass) with a local os-lab agent. Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/92",
+  "status": "reserved",
+  "date": "2026-12-14"
+}
