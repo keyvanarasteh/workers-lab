@@ -141,3 +141,18 @@ test('Workers AI gets only finding codes, never the file, and its answer is used
   assert.ok(!prompt.includes('evil.example/collect'));
   assert.equal(await explain({} as Env, r, 'en'), null, 'no AI binding: no explanation');
 });
+
+test('Workers AI: a retired model falls back to the next one', async () => {
+  const r = inspect({ name: 'x', kind: 'skill', content: EXFIL });
+  assert.ok(r.ok);
+  const tried: string[] = [];
+  const AI = {
+    async run(model: string) {
+      tried.push(model);
+      if (tried.length === 1) throw new Error('AiError: 5028: model was deprecated');
+      return { response: 'Second model answered.' };
+    },
+  };
+  assert.equal(await explain({ AI } as unknown as Env, r, 'tr'), 'Second model answered.');
+  assert.equal(tried.length, 2);
+});
