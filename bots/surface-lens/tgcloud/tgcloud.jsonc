@@ -1,0 +1,20 @@
+// Surface Lens (WPT-20 / MYO062) — Telegram Serverless configuration
+{
+  "$schema": "../../../node_modules/@tgcloud/cli/schema/tgcloud.json",
+  "static": {
+    "source": "app",
+    "headers": [
+      {
+        "path": "/*",
+        "set": {
+          "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; base-uri 'none'; form-action 'none'",
+          "Referrer-Policy": "no-referrer"
+        }
+      }
+    ]
+  },
+  "schedules": {
+    "driftWatch": { "task": "driftWatch", "cron": "0 */6 * * *" },
+    "cleanup": { "task": "cleanup", "cron": "15 3 * * *" }
+  }
+}

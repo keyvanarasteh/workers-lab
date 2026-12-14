@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="tg-bot" content="">
+  <meta name="tg-bot-id" content="">
+  <title>Surface Lens Workbench</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">MYO062 · WPT-20 · PASSIVE / SCOPE-GATED</p>
+        <h1>Surface Lens</h1>
+        <p class="sub">Scope-First CSP, CORS, Cookie &amp; os-lab Snapshot Workbench</p>
+      </div>
+      <span id="badge" class="pill">Connecting…</span>
+    </header>
+
+    <section class="grid">
+      <div class="card stat"><span class="k">Scope Entries</span><strong id="m-scope">0</strong></div>
+      <div class="card stat"><span class="k">Confidential Findings</span><strong id="m-findings">0</strong></div>
+      <div class="card stat"><span class="k">Audit Log Events</span><strong id="m-logs">0</strong></div>
+    </section>
+
+    <section class="card">
+      <h2>1. Engagement Scope Allow-List (Fail-Closed)</h2>
+      <div class="row">
+        <input id="scope-input" type="text" placeholder="app.example.com · *.example.com · lab:dvwa-vm" autocomplete="off">
+        <button id="btn-scope-add" class="primary">Add Scope</button>
+      </div>
+      <div id="scope-list" class="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Scope-Gated Passive Inspection (Single GET)</h2>
+      <div class="row">
+        <input id="inspect-url" type="url" placeholder="https://in-scope.example.com/" autocomplete="off">
+        <button id="btn-inspect" class="primary">Inspect</button>
+      </div>
+      <pre id="inspect-out" class="output hidden"></pre>
+    </section>
+
+    <section class="card">
+      <h2>3. Offline CSP / CORS / Set-Cookie Sandbox (Zero Network Calls)</h2>
+      <textarea id="raw-headers" rows="5" placeholder="Content-Security-Policy: script-src 'unsafe-inline' https://unpkg.com&#10;Access-Control-Allow-Origin: null&#10;Access-Control-Allow-Credentials: true&#10;Set-Cookie: session_id=redacted-value; Path=/"></textarea>
+      <div class="row">
+        <button id="btn-offline" class="primary">Analyze Offline</button>
+      </div>
+      <pre id="offline-out" class="output hidden"></pre>
+    </section>
+
+    <section class="card">
+      <h2>4. Confidential Findings (Admin-Only)</h2>
+      <div id="findings-list" class="list"></div>
+    </section>
+
+    <section class="card">
+      <h2>5. Immutable Target Audit Log</h2>
+      <div id="log-list" class="list"></div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

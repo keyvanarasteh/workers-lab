@@ -1,0 +1,21 @@
+{
+  "id": "WPT-20",
+  "slug": "surface-lens",
+  "name": "Surface Lens",
+  "course": "MYO062",
+  "author": {
+    "name": "Mahmut Çirka",
+    "github": "mahmutcirka"
+  },
+  "summary": "Scope-gated, fail-closed passive web surface and os-lab HTTP snapshot auditor detecting CSP bypass gadgets, CORS flaws, redacted Set-Cookie weaknesses, and header leaks with audit logging and a Mini App workbench.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "kv", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": ["scope", "roe", "inspect", "findings", "auditlog", "report"],
+  "dataStored": [
+    "sl_scope table (entry, kind, added_by, last_score, timestamps) — cleared by /forget",
+    "sl_snapshots table (target, source, actor_id, score, grade, redacted headers_json, created_at) — 30d retention, cleared by /forget",
+    "sl_findings table (target, actor_id, code, severity, title, detail, remediation, status, timestamps) — admin-only, 30d retention, cleared by /forget",
+    "sl_audit_log table (actor_id, action, target, decision, detail, created_at) — immutable audit trail, 30d retention, cleared by /forget",
+    "CACHE KV key sl:report:<target> (6h TTL) — sanitized Markdown report cache"
+  ]
+}
