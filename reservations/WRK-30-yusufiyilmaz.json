@@ -1,0 +1,10 @@
+{
+  "id": "WRK-30",
+  "name": "Yusuf Yılmaz",
+  "github": "yusufiyilmaz",
+  "course": "BGT207",
+  "slug": "skillwall",
+  "note": "SkillWall — Zero Trust pre-install gate & tool-poisoning firewall for AI skills (SKILL.md) and MCP manifests: intent-aware checks, Unicode detection, Workers AI explanations, Mini App. Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/88",
+  "status": "reserved",
+  "date": "2026-12-14"
+}
