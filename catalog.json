@@ -39,6 +39,14 @@
       "slug": "scope-command-center"
     },
     {
+      "id": "WPT-02",
+      "github": "kkaanozturk",
+      "status": "reserved",
+      "date": "2026-12-13",
+      "course": "MYO062",
+      "slug": "oob-canary-catcher"
+    },
+    {
       "id": "WPT-03",
       "github": "apo536098-wq",
       "status": "reserved",
