@@ -45,6 +45,7 @@ function makeBatch(records: BatchRecord[], roles = ['anon', 'user_a', 'user_b', 
     agent: 'authdiff-agent/1.0',
     label: 'lab-test',
     roles,
+    admin_roles: roles.includes('admin') ? ['admin'] : [],
     created_at: '2026-12-15T10:00:00Z',
     records,
   };
@@ -267,7 +268,7 @@ test('diff: GET 403 + :override 200 -> VERB_BYPASS, while GET 403 + :head 403 st
   assert.equal(f.req, 'r-bypass');
   assert.equal(f.owasp, 'API5:2023');
   assert.equal(f.evidence.base_status, 403);
-  assert.equal(f.evidence.probe_method, 'POST:override');
+  assert.equal(f.evidence.probe_method, 'POST + X-HTTP-Method-Override: GET');
   assert.equal(f.evidence.probe_status, 200);
 });
 
@@ -358,7 +359,7 @@ test('batch: readBodyWithLimit rejects oversized Content-Length and oversized st
   } as RequestInit);
   const r3 = await readBodyWithLimit(reqOk);
   assert.equal(r3.ok, true);
-  if (r3.ok) assert.equal(r3.raw, '{"ok":true}');
+  if (r3.ok) assert.equal(new TextDecoder().decode(r3.bytes), '{"ok":true}');
 });
 
 test('batch: BAD_JSON and BAD_VERSION', () => {
@@ -439,7 +440,7 @@ test('batch: SCOPE_EMPTY and OUT_OF_SCOPE (one bad record rejects whole batch)',
   assert.equal(rOut.ok, false);
   if (!rOut.ok) {
     assert.equal(rOut.code, 'OUT_OF_SCOPE');
-    assert.equal(rOut.target, 'evil.example.org');
+    assert.equal(rOut.target, 'evil.example.org:443');
   }
 
   // Apex does not match *.domain and wrong port is rejected
@@ -458,8 +459,23 @@ test('batch: SCOPE_EMPTY and OUT_OF_SCOPE (one bad record rejects whole batch)',
 
 interface SharedCases {
   recordDefaults: Omit<BatchRecord, 'req' | 'role'>;
-  diffCases: { name: string; records: (Partial<BatchRecord> & { req: string; role: string })[]; expect: Record<string, string>; findings: string[] }[];
+  diffCases: {
+    name: string;
+    roles?: string[];
+    admin_roles?: string[];
+    records: (Partial<BatchRecord> & { req: string; role: string })[];
+    expect: Record<string, string>;
+    findings: string[];
+  }[];
   batchCases: { name: string; scope: string[]; url: string; code: string | null; self?: boolean; owner?: string }[];
+  rawCases: {
+    name: string;
+    code: string;
+    patch?: Record<string, unknown>;
+    recordPatch?: Record<string, unknown>;
+    duplicate?: boolean;
+    second?: Record<string, unknown>;
+  }[];
 }
 
 const shared = JSON.parse(
@@ -469,7 +485,9 @@ const shared = JSON.parse(
 for (const tc of shared.diffCases) {
   test(`shared diff: ${tc.name}`, () => {
     const records = tc.records.map((r) => ({ ...shared.recordDefaults, ...r }) as BatchRecord);
-    const result = diff(makeBatch(records));
+    const batch = makeBatch(records, tc.roles);
+    if (tc.admin_roles) batch.admin_roles = tc.admin_roles;
+    const result = diff(batch);
     const got = Object.fromEntries(result.cells.map((c) => [`${c.req}/${c.role}`, c.verdict]));
     assert.deepEqual(got, tc.expect);
     assert.deepEqual(result.findings.map((f) => f.verdict).sort(), [...tc.findings].sort());
@@ -490,3 +508,26 @@ for (const tc of shared.batchCases) {
     assert.equal(result.ok ? null : result.code, tc.code);
   });
 }
+
+for (const tc of shared.rawCases) {
+  test(`shared raw: ${tc.name}`, () => {
+    const rec: Record<string, unknown> = { ...shared.recordDefaults, req: 'r1', role: 'user_a', ...(tc.recordPatch ?? {}) };
+    const records: Record<string, unknown>[] = [rec];
+    if (tc.duplicate) records.push({ ...rec });
+    if (tc.second) records.push({ ...rec, ...tc.second });
+    const body: Record<string, unknown> = { ...makeBatch([]), records, ...(tc.patch ?? {}) };
+    if (!tc.patch || !('admin_roles' in tc.patch)) delete body.admin_roles;
+    const result = validateRawBatch(JSON.stringify(body), ['192.168.56.10:3000']);
+    assert.equal(result.ok ? null : result.code, tc.code);
+  });
+}
+
+test('batch bytes: invalid UTF-8 is BAD_JSON, a leading BOM is accepted', () => {
+  const ok = JSON.stringify({ ...makeBatch([{ ...shared.recordDefaults, req: 'r1', role: 'user_a' } as BatchRecord]), admin_roles: undefined });
+  const okBytes = new TextEncoder().encode(ok);
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...okBytes]);
+  assert.equal(validateRawBatch(bom, ['192.168.56.10:3000']).ok, true);
+  const overlong = new Uint8Array([...okBytes.slice(0, 10), 0xc0, 0xaf, ...okBytes.slice(10)]);
+  const bad = validateRawBatch(overlong, ['192.168.56.10:3000']);
+  assert.equal(bad.ok ? null : bad.code, 'BAD_JSON');
+});

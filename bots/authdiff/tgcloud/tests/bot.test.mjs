@@ -61,6 +61,7 @@ function makeBatch(records, roles = ['anon', 'user_a', 'user_b', 'admin']) {
     agent: 'authdiff-agent/1.0',
     label: 'lab-test',
     roles,
+    admin_roles: roles.includes('admin') ? ['admin'] : [],
     created_at: '2026-12-15T10:00:00Z',
     records,
   };
@@ -133,7 +134,7 @@ test('tgcloud diff: HEAD-only probe ignored and VERB_BYPASS only flips matching 
   assert.equal(res.findings.length, 1);
   assert.equal(res.findings[0].verdict, 'VERB_BYPASS');
   assert.equal(res.findings[0].evidence.base_status, 403);
-  assert.equal(res.findings[0].evidence.probe_method, 'POST:override');
+  assert.equal(res.findings[0].evidence.probe_method, 'POST + X-HTTP-Method-Override: GET');
   assert.equal(res.findings[0].evidence.probe_status, 200);
 });
 
@@ -172,13 +173,13 @@ test('tgcloud batch: TOO_LARGE, BAD_JSON, BAD_VERSION, BAD_SCHEMA, TOKEN_LIKE, S
   const mixedBatch = JSON.stringify(
     makeBatch([
       makeRec({ url: 'http://192.168.56.10:3000/rest/basket/1' }),
-      makeRec({ url: 'https://evil.example.org/admin' }),
+      makeRec({ req: 'evil-1', url: 'https://evil.example.org/admin' }),
     ]),
   );
   assert.equal(validateRawBatch(mixedBatch, []).code, 'SCOPE_EMPTY');
   const outRes = validateRawBatch(mixedBatch, ['192.168.56.10:3000']);
   assert.equal(outRes.code, 'OUT_OF_SCOPE');
-  assert.equal(outRes.target, 'evil.example.org');
+  assert.equal(outRes.target, 'evil.example.org:443');
 
   const valid = validateRawBatch(
     JSON.stringify(makeBatch([makeRec({ url: 'http://api.lab.local:8080/rest/basket/1' })])),
@@ -196,7 +197,9 @@ const shared = JSON.parse(readFileSync(new URL('./fixtures/cases.json', import.m
 for (const tc of shared.diffCases) {
   test(`shared diff: ${tc.name}`, () => {
     const records = tc.records.map((r) => ({ ...shared.recordDefaults, ...r }));
-    const result = diff(makeBatch(records));
+    const batch = makeBatch(records, tc.roles);
+    if (tc.admin_roles) batch.admin_roles = tc.admin_roles;
+    const result = diff(batch);
     const got = Object.fromEntries(result.cells.map((c) => [`${c.req}/${c.role}`, c.verdict]));
     assert.deepEqual(got, tc.expect);
     assert.deepEqual(result.findings.map((f) => f.verdict).sort(), [...tc.findings].sort());
@@ -212,3 +215,26 @@ for (const tc of shared.batchCases) {
     assert.equal(result.ok ? null : result.code, tc.code);
   });
 }
+
+for (const tc of shared.rawCases) {
+  test(`shared raw: ${tc.name}`, () => {
+    const rec = { ...shared.recordDefaults, req: 'r1', role: 'user_a', ...(tc.recordPatch ?? {}) };
+    const records = [rec];
+    if (tc.duplicate) records.push({ ...rec });
+    if (tc.second) records.push({ ...rec, ...tc.second });
+    const body = { ...makeBatch([]), records, ...(tc.patch ?? {}) };
+    if (!tc.patch || !('admin_roles' in tc.patch)) delete body.admin_roles;
+    const result = validateRawBatch(JSON.stringify(body), ['192.168.56.10:3000']);
+    assert.equal(result.ok ? null : result.code, tc.code);
+  });
+}
+
+test('batch bytes: invalid UTF-8 is BAD_JSON, a leading BOM is accepted', () => {
+  const ok = JSON.stringify({ ...makeBatch([{ ...shared.recordDefaults, req: 'r1', role: 'user_a' }]), admin_roles: undefined });
+  const okBytes = new TextEncoder().encode(ok);
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...okBytes]);
+  assert.equal(validateRawBatch(bom, ['192.168.56.10:3000']).ok, true);
+  const overlong = new Uint8Array([...okBytes.slice(0, 10), 0xc0, 0xaf, ...okBytes.slice(10)]);
+  const bad = validateRawBatch(overlong, ['192.168.56.10:3000']);
+  assert.equal(bad.ok ? null : bad.code, 'BAD_JSON');
+});
