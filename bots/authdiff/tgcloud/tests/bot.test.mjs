@@ -6,6 +6,8 @@ const { bot } = await import('../tgcloud/lib/config.js');
 const { users } = await import('../tgcloud/schema.js');
 const { default: getProfile } = await import('../tgcloud/endpoints/getProfile.js');
 const { default: cleanup } = await import('../tgcloud/tasks/cleanup.js');
+const { MAX_BATCH_BYTES, validateRawBatch } = await import('../tgcloud/lib/batch.js');
+const { diff } = await import('../tgcloud/lib/diff.js');
 
 beforeEach(reset);
 
@@ -25,4 +27,162 @@ test('cleanup removes users not seen for 180 days', async () => {
   await db.insert(users).values([{ userId: 1, seenAt: 0 }, { userId: 2, seenAt: Math.floor(Date.now() / 1000) }]).run();
   await cleanup();
   assert.equal(await db.$count(users), 1);
+});
+
+const HASH_A = 'a'.repeat(64);
+const HASH_B = 'b'.repeat(64);
+const HASH_C = 'c'.repeat(64);
+const EMPTY_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+
+function makeRec(overrides = {}) {
+  return {
+    req: 'basket-1',
+    method: 'GET',
+    url: 'http://192.168.56.10:3000/rest/basket/1',
+    path_template: '/rest/basket/{id}',
+    owner: 'user_a',
+    admin_only: false,
+    public: false,
+    role: 'user_b',
+    status: 200,
+    body_len: 500,
+    json_keys: ['data.id', 'data.userId', 'data.items[].name'],
+    body_sha256: HASH_A,
+    denied_hint: false,
+    sensitive_keys: [],
+    ...overrides,
+  };
+}
+
+function makeBatch(records, roles = ['anon', 'user_a', 'user_b', 'admin']) {
+  return {
+    version: 1,
+    agent: 'authdiff-agent/1.0',
+    label: 'lab-test',
+    roles,
+    created_at: '2026-12-15T10:00:00Z',
+    records,
+  };
+}
+
+test('tgcloud diff: BOLA_CONFIRMED, BOLA_LIKELY, BFLA, FIELD_LEAK, ENFORCED, PUBLIC, BASELINE, INCONCLUSIVE', () => {
+  const batch = makeBatch([
+    makeRec({ req: 'bola-c', role: 'user_a', status: 200, body_sha256: HASH_A }),
+    makeRec({ req: 'bola-c', role: 'user_b', status: 200, body_sha256: HASH_A }),
+    makeRec({
+      req: 'bola-l',
+      role: 'user_a',
+      status: 200,
+      body_len: 1000,
+      json_keys: ['id', 'userId', 'items', 'total', 'currency'],
+      body_sha256: HASH_A,
+    }),
+    makeRec({
+      req: 'bola-l',
+      role: 'user_b',
+      status: 200,
+      body_len: 1080,
+      json_keys: ['id', 'userId', 'items', 'total'],
+      body_sha256: HASH_B,
+    }),
+    makeRec({ req: 'bfla', owner: null, admin_only: true, role: 'user_a', status: 200 }),
+    makeRec({ req: 'bfla', owner: null, admin_only: true, role: 'admin', status: 200 }),
+    makeRec({ req: 'leak-m', owner: null, role: 'user_a', status: 200, sensitive_keys: ['email'] }),
+    makeRec({ req: 'leak-h', owner: null, role: 'user_b', status: 200, sensitive_keys: ['passwordHash'] }),
+    makeRec({ req: 'enf', owner: 'user_a', role: 'user_a', status: 200 }),
+    makeRec({ req: 'enf', owner: 'user_a', role: 'anon', status: 403 }),
+    makeRec({ req: 'enf', owner: 'user_a', role: 'user_b', status: 200, denied_hint: true }),
+    makeRec({ req: 'pub', owner: null, public: true, role: 'anon', status: 200 }),
+    makeRec({ req: 'inc-500', owner: null, role: 'user_a', status: 500 }),
+    makeRec({ req: 'inc-miss', owner: 'user_a', role: 'user_b', status: 200 }),
+  ]);
+
+  const res = diff(batch);
+  assert.equal(res.counts.BOLA_CONFIRMED, 1);
+  assert.equal(res.counts.BOLA_LIKELY, 1);
+  assert.equal(res.counts.BFLA, 1);
+  assert.equal(res.counts.FIELD_LEAK, 2);
+  assert.equal(res.counts.ENFORCED, 2);
+  assert.equal(res.counts.PUBLIC, 1);
+  assert.equal(res.counts.BASELINE, 4);
+  assert.equal(res.counts.INCONCLUSIVE, 2);
+
+  const leakMed = res.findings.find((f) => f.req === 'leak-m');
+  const leakHigh = res.findings.find((f) => f.req === 'leak-h');
+  assert.equal(leakMed.severity, 'medium');
+  assert.equal(leakHigh.severity, 'high');
+});
+
+test('tgcloud diff: HEAD-only probe ignored and VERB_BYPASS only flips matching GET ENFORCED cell', () => {
+  const batch = makeBatch([
+    makeRec({ req: 'head-only', role: 'user_a', status: 200, body_len: 0, body_sha256: EMPTY_HASH }),
+    makeRec({ req: 'head-only:head', method: 'HEAD', role: 'user_b', status: 200, body_len: 0, json_keys: [], body_sha256: EMPTY_HASH }),
+    makeRec({ req: 'r-bypass', role: 'user_a', status: 200, body_sha256: HASH_A }),
+    makeRec({ req: 'r-bypass', role: 'user_b', status: 403, body_sha256: HASH_B }),
+    makeRec({ req: 'r-bypass:override', method: 'POST', role: 'user_b', status: 200, body_sha256: HASH_C }),
+    makeRec({ req: 'r-safe', role: 'user_a', status: 200, body_sha256: HASH_A }),
+    makeRec({ req: 'r-safe', role: 'user_b', status: 403, body_sha256: HASH_B }),
+    makeRec({ req: 'r-safe:head', method: 'HEAD', role: 'user_b', status: 403, body_sha256: EMPTY_HASH }),
+  ]);
+
+  const res = diff(batch);
+  assert.equal(res.counts.BOLA_CONFIRMED, 0);
+  assert.equal(res.counts.VERB_BYPASS, 1);
+  assert.equal(res.counts.ENFORCED, 1);
+  assert.equal(res.findings.length, 1);
+  assert.equal(res.findings[0].verdict, 'VERB_BYPASS');
+  assert.equal(res.findings[0].evidence.base_status, 403);
+  assert.equal(res.findings[0].evidence.probe_method, 'POST:override');
+  assert.equal(res.findings[0].evidence.probe_status, 200);
+});
+
+test('tgcloud batch: TOO_LARGE, BAD_JSON, BAD_VERSION, BAD_SCHEMA, TOKEN_LIKE, SCOPE_EMPTY, OUT_OF_SCOPE', () => {
+  const tooLarge = validateRawBatch('{broken' + 'x'.repeat(MAX_BATCH_BYTES), ['192.168.56.10:3000']);
+  assert.equal(tooLarge.ok, false);
+  assert.equal(tooLarge.code, 'TOO_LARGE');
+
+  const badJson = validateRawBatch('{broken', ['192.168.56.10:3000']);
+  assert.equal(badJson.code, 'BAD_JSON');
+
+  const badVer = validateRawBatch(JSON.stringify({ ...makeBatch([makeRec()]), version: 2 }), ['192.168.56.10:3000']);
+  assert.equal(badVer.code, 'BAD_VERSION');
+
+  const badRole = validateRawBatch(JSON.stringify(makeBatch([makeRec({ role: 'ghost' })])), ['192.168.56.10:3000']);
+  assert.equal(badRole.code, 'BAD_SCHEMA');
+
+  const rJwt = validateRawBatch(
+    JSON.stringify({ ...makeBatch([makeRec()]), label: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.sig123456' }),
+    ['192.168.56.10:3000'],
+  );
+  assert.equal(rJwt.code, 'TOKEN_LIKE');
+
+  const rLong = validateRawBatch(
+    JSON.stringify(makeBatch([makeRec({ json_keys: ['AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd'] })])),
+    ['192.168.56.10:3000'],
+  );
+  assert.equal(rLong.code, 'TOKEN_LIKE');
+
+  const rQuery = validateRawBatch(
+    JSON.stringify(makeBatch([makeRec({ url: 'http://192.168.56.10:3000/rest/basket/1?token=abc' })])),
+    ['192.168.56.10:3000'],
+  );
+  assert.equal(rQuery.code, 'TOKEN_LIKE');
+
+  const mixedBatch = JSON.stringify(
+    makeBatch([
+      makeRec({ url: 'http://192.168.56.10:3000/rest/basket/1' }),
+      makeRec({ url: 'https://evil.example.org/admin' }),
+    ]),
+  );
+  assert.equal(validateRawBatch(mixedBatch, []).code, 'SCOPE_EMPTY');
+  const outRes = validateRawBatch(mixedBatch, ['192.168.56.10:3000']);
+  assert.equal(outRes.code, 'OUT_OF_SCOPE');
+  assert.equal(outRes.target, 'evil.example.org');
+
+  const valid = validateRawBatch(
+    JSON.stringify(makeBatch([makeRec({ url: 'http://api.lab.local:8080/rest/basket/1' })])),
+    ['*.lab.local:8080'],
+  );
+  assert.equal(valid.ok, true);
+  assert.equal(valid.targetHost, 'api.lab.local:8080');
 });
