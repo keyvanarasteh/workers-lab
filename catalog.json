@@ -71,6 +71,14 @@
       "slug": "pentest-findings-manager"
     },
     {
+      "id": "WPT-06",
+      "github": "Berrkle",
+      "status": "reserved",
+      "date": "2026-12-14",
+      "course": "MYO062",
+      "slug": "stack-advisory-watch"
+    },
+    {
       "id": "WPT-07",
       "github": "Bthn-celik",
       "status": "reserved",
