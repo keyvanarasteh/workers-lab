@@ -3,30 +3,117 @@ import assert from 'node:assert/strict';
 import { db, reset, sent } from '../../../../workers-engine-tgcloud/testing/register.mjs';
 
 const { bot } = await import('../tgcloud/lib/config.js');
-const { users } = await import('../tgcloud/schema.js');
-const { default: getProfile } = await import('../tgcloud/endpoints/getProfile.js');
+const { adRuns, adFindings, adAudit, adScope } = await import('../tgcloud/schema.js');
+const { default: upload } = await import('../tgcloud/endpoints/ad_upload.js');
+const { default: matrix } = await import('../tgcloud/endpoints/ad_matrix.js');
+const { default: triage } = await import('../tgcloud/endpoints/ad_triage.js');
+const { default: runsEp } = await import('../tgcloud/endpoints/ad_runs.js');
 const { default: cleanup } = await import('../tgcloud/tasks/cleanup.js');
+const { default: digest } = await import('../tgcloud/tasks/digest.js');
 const { MAX_BATCH_BYTES, validateRawBatch } = await import('../tgcloud/lib/batch.js');
 const { diff } = await import('../tgcloud/lib/diff.js');
+const { kv } = await import('../../../../workers-engine-tgcloud/testing/register.mjs');
 
 beforeEach(reset);
 
-const msg = (text) => ({ text, from: { id: 7, first_name: '<Ada>' }, chat: { id: 7, type: 'private' } });
-
-test('/ping escapes the name, remembers the user, and /forget deletes them', async () => {
-  await bot.message(msg('/ping'));
-  assert.equal(sent()[0].text, 'Alive: <b>&lt;Ada&gt;</b>');
-  assert.equal(await db.$count(users), 1);
-  assert.equal((await getProfile({}, { initData: { user: { id: 7, first_name: 'Ada' } } })).name, 'Ada');
-
-  await bot.callbackQuery({ id: 'q', data: 'forget:confirm', from: { id: 7 } });
-  assert.equal(await db.$count(users), 0);
+const ADMIN = 7;
+const HOST = '192.168.56.10:3000';
+const msg = (text, chat = { id: ADMIN, type: 'private' }, from = { id: ADMIN, first_name: '<Ada>' }) => ({ text, from, chat });
+const ep = (id) => ({ initData: { user: { id, first_name: 'x' } } });
+const asAdmin = async (ids = [ADMIN]) => kv.set('admin:ids', ids);
+const lab = (o) => ({
+  method: 'GET', url: `http://${HOST}/rest/basket/1`, path_template: '/rest/basket/{id}', owner: 'user_a', status: 200,
+  body_len: 120, json_keys: ['data.id', 'data.Products[].name'], body_sha256: 'a'.repeat(64), denied_hint: false, sensitive_keys: [], ...o,
+});
+const labBatch = () => ({
+  version: 1, agent: 'authdiff-agent/1.0', label: '<b>lab</b>', roles: ['anon', 'user_a', 'user_b'],
+  records: [lab({ req: 'b1', role: 'user_a' }), lab({ req: 'b1', role: 'user_b' }), lab({ req: 'b1', role: 'anon', status: 401, body_len: 20, json_keys: ['error'], body_sha256: 'c'.repeat(64) })],
 });
 
-test('cleanup removes users not seen for 180 days', async () => {
-  await db.insert(users).values([{ userId: 1, seenAt: 0 }, { userId: 2, seenAt: Math.floor(Date.now() / 1000) }]).run();
+test('tgcloud: nothing works for non-admins, and nothing is stored', async () => {
+  await bot.message(msg('/scope add 192.168.56.10:3000'));
+  assert.match(sent().at(-1).text, /Admins only/);
+  await assert.rejects(upload({ batch: labBatch() }, ep(ADMIN)), /Admins only/);
+  assert.equal(await db.$count(adScope), 0);
+});
+
+test('tgcloud: empty scope refuses the upload (fail-closed) and only the refusal is audited', async () => {
+  await asAdmin();
+  const r = await upload({ batch: labBatch() }, ep(ADMIN));
+  assert.equal(r.code, 'SCOPE_EMPTY');
+  assert.equal(await db.$count(adRuns), 0);
+  assert.equal((await db.select().from(adAudit).all())[0].result, 'SCOPE_EMPTY');
+});
+
+test('tgcloud: scope add, upload, one notification, matrix and triage', async () => {
+  await asAdmin();
+  await bot.message(msg('/scope add 192.168.56.10:3000'));
+  const r = await upload({ batch: labBatch() }, ep(ADMIN));
+  assert.equal(r.ok, true);
+  assert.equal(r.counts.BOLA_CONFIRMED, 1);
+  const notes = sent().filter((m) => /AuthDiff run/.test(m.text));
+  assert.equal(notes.length, 1, 'one message per batch');
+  assert.ok(!notes[0].text.includes('<b>lab</b>'), 'labels are escaped');
+
+  const m = await matrix({ run: r.run }, ep(ADMIN));
+  assert.equal(m.findings[0].req, 'b1');
+  assert.equal(m.findings[0].verdict, 'BOLA_CONFIRMED');
+  await triage({ id: m.findings[0].id, triage: 'confirmed' }, ep(ADMIN));
+  assert.equal((await db.select().from(adFindings).all())[0].triage, 'confirmed');
+  assert.equal((await runsEp({}, ep(ADMIN))).runs.length, 1);
+});
+
+test('tgcloud: another admin cannot read or triage my run; findings never go to a group', async () => {
+  await asAdmin([ADMIN, 8]);
+  await bot.message(msg('/scope add 192.168.56.10:3000'));
+  const r = await upload({ batch: labBatch() }, ep(ADMIN));
+  await assert.rejects(matrix({ run: r.run }, ep(8)), /Run not found/);
+  const fid = (await db.select().from(adFindings).all())[0].id;
+  await assert.rejects(triage({ id: fid, triage: 'public' }, ep(8)), /Finding not found/);
+  await bot.callbackQuery({ id: 'q', data: `ad:dy:${r.run}`, from: { id: 8 }, message: { chat: { id: 8, type: 'private' } } });
+  assert.equal(await db.$count(adRuns), 1);
+
+  const before = sent().length;
+  await bot.message(msg('/runs', { id: -100, type: 'group' }));
+  const replies = sent().slice(before);
+  assert.ok(replies.every((x) => /private chat/.test(x.text)));
+});
+
+test('tgcloud: crafted triage code is ignored; delete callback works for the owner', async () => {
+  await asAdmin();
+  await bot.message(msg('/scope add 192.168.56.10:3000'));
+  const r = await upload({ batch: labBatch() }, ep(ADMIN));
+  const fid = (await db.select().from(adFindings).all())[0].id;
+  const cb = (data) => bot.callbackQuery({ id: 'q', data, from: { id: ADMIN }, message: { chat: { id: ADMIN, type: 'private' } } });
+  await cb(`ad:t:${fid}:toString`);
+  assert.equal((await db.select().from(adFindings).all())[0].triage, 'new');
+  await cb(`ad:dy:${r.run}`);
+  assert.equal(await db.$count(adRuns), 0);
+  assert.equal(await db.$count(adFindings), 0);
+});
+
+test('tgcloud: /forget, 30-day cleanup and the daily digest', async () => {
+  await asAdmin();
+  await bot.message(msg('/scope add 192.168.56.10:3000'));
+  await upload({ batch: labBatch() }, ep(ADMIN));
+  const before = sent().length;
+  await digest();
+  assert.equal(sent().length - before, 1);
+  assert.match(sent().at(-1).text, /1 high/);
+
+  await db.insert(adRuns).values({ id: 'old000000000', adminId: 9, label: 'x', targetHosts: HOST, agent: 'a', rolesJson: '[]', countsJson: '{}', cellsJson: '[]', source: 'x', createdAt: 1 }).run();
   await cleanup();
-  assert.equal(await db.$count(users), 1);
+  assert.equal(await db.$count(adRuns), 1);
+
+  await bot.callbackQuery({ id: 'q', data: 'forget:confirm', from: { id: ADMIN } });
+  for (const t of [adRuns, adFindings, adScope]) assert.equal(await db.$count(t), 0);
+});
+
+test('tgcloud: upload rate limit is 10 per hour', async () => {
+  await asAdmin();
+  await bot.message(msg('/scope add 192.168.56.10:3000'));
+  for (let i = 0; i < 10; i++) assert.equal((await upload({ batch: labBatch() }, ep(ADMIN))).ok, true);
+  await assert.rejects(upload({ batch: labBatch() }, ep(ADMIN)), /10 batches per hour/);
 });
 
 const HASH_A = 'a'.repeat(64);

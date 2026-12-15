@@ -16,6 +16,7 @@
   },
   // Always UTC.
   "schedules": {
-    "cleanup": { "task": "cleanup", "cron": "15 3 * * *" }
+    "cleanup": { "task": "cleanup", "cron": "15 3 * * *" },
+    "digest": { "task": "digest", "cron": "0 6 * * *" }
   }
 }
