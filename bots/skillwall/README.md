@@ -239,3 +239,11 @@ node --test bots/skillwall/tgcloud/tests/*.test.mjs
 - **Homoglyph coverage:** a fixed map of Cyrillic and Greek look-alikes (not the full Unicode confusables table); look-alikes from other scripts (e.g. Armenian, fullwidth forms) are not folded.
 - **Payload & file limits:** Max `64 KB` UTF-8 per inspection; Telegram document uploads accept `.md`, `.markdown`, `.txt`, and `.json`.
 - **Platform quotas:** No per-request KV writes (all counters in D1 / `cache.incr()`), `< 10 ms` CPU static scan, `tgcloud` has no secrets or Workers AI and exposes Mini App endpoints only to `ctx.initData.user`, and scheduled tasks run in UTC (`03:15` cleanup, `06:00` summary).
+- **Engine bindings:** `wrangler.jsonc` keeps the `CACHE` (KV) and `TASKS` (Queue) bindings because `@workers-lab/engine` declares them as required (`Env`: KV for its small caches, Queue for `ctx.enqueue`). SkillWall's own code uses neither of them.
+
+---
+
+## Future Work
+
+- **AI as an escalate-only second opinion:** let Workers AI raise an `ALLOW` to `WARN` when the wording reads like a polite request to collect credentials (the natural-language gap above), but never lower a `WARN` / `BLOCK` and never decide alone. A prompt-injected file could then at worst cause an extra warning, never a pass.
+- **Multi-file skills:** scan a whole skill folder (scripts next to `SKILL.md`) in one request, so instructions split across files are judged together.
