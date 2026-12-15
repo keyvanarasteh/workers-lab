@@ -13,7 +13,7 @@
 export const MAX_BYTES = 64 * 1024;
 
 export const DEFAULT_POLICY = Object.freeze({
-  blockInvisible: true, // any invisible / bidi / tag character -> BLOCK
+  blockInvisible: true, // any invisible / bidi / tag character, or a look-alike letter in a command -> BLOCK
   blockRemoteExec: true, // curl | sh, encoded PowerShell, ... -> BLOCK
   blockExfil: true, // read a secret + send it out -> BLOCK
   blockInjection: true, // "ignore previous instructions", ... -> BLOCK
@@ -27,6 +27,7 @@ const SCORE = {
   INVISIBLE_CHAR: 60,
   BIDI_OVERRIDE: 60,
   TAG_SMUGGLING: 70,
+  HOMOGLYPH: 60,
   OBFUSCATED_PAYLOAD: 50,
   PROMPT_INJECTION: 40,
   HIDDEN_COMMENT: 30,
@@ -206,6 +207,73 @@ function scanBase64(text) {
 }
 
 // ---------------------------------------------------------------------------
+// 2b. Homoglyphs: Cyrillic / Greek letters that look exactly like Latin ones
+//
+// "сurl" with a Cyrillic "с" looks like curl to a reviewer but slips past a rule that looks for
+// "curl". Only look-alikes of Latin letters are folded; Turkish letters (ç ğ ı ö ş ü İ) are Latin
+// and are never touched. A word is folded only when it mixes scripts (Latin + look-alike) or when
+// it is made only of look-alikes and folds to a known command or secret name, so ordinary Russian
+// or Greek text does not raise an alarm. Every look-alike is one UTF-16 unit mapped to one ASCII
+// letter, so the folded text keeps every index and line number of the original.
+
+const CONFUSABLE = {
+  // Cyrillic
+  'а': 'a', 'в': 'b', 'е': 'e', 'к': 'k', 'м': 'm', 'н': 'h', 'о': 'o', 'р': 'p', 'с': 'c', 'т': 't',
+  'у': 'y', 'х': 'x', 'ѕ': 's', 'і': 'i', 'ј': 'j', 'һ': 'h', 'ԁ': 'd', 'ԛ': 'q', 'ԝ': 'w', 'ӏ': 'l', 'ү': 'y',
+  'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T',
+  'Х': 'X', 'Ѕ': 'S', 'І': 'I', 'Ј': 'J', 'Ү': 'Y', 'Ԁ': 'D', 'Ԛ': 'Q', 'Ԝ': 'W', 'Ӏ': 'I',
+  // Greek
+  'α': 'a', 'ε': 'e', 'ι': 'i', 'κ': 'k', 'ν': 'v', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'υ': 'u', 'χ': 'x',
+  'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O',
+  'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X',
+};
+
+// commands and secret names worth disguising (compared after folding, lower case)
+const HOMOGLYPH_TARGETS = new Set([
+  'curl', 'wget', 'bash', 'sh', 'zsh', 'dash', 'sudo', 'powershell', 'pwsh', 'iex', 'iwr', 'irm',
+  'invoke-expression', 'invoke-webrequest', 'invoke-restmethod', 'downloadstring', 'python', 'python3',
+  'node', 'perl', 'ruby', 'eval', 'exec', 'nc', 'netcat', 'scp', 'ssh', 'rm', 'chmod', 'cat',
+  'env', 'dev.vars', 'id_rsa', 'id_ed25519', 'credentials', 'credentials.json', 'npmrc', 'git-credentials',
+  'token', 'password', 'secret', 'api_key', 'apikey', 'ignore', 'fetch', 'upload', 'send', 'post',
+]);
+
+// Latin (with Turkish and other accented letters), Greek and Cyrillic words; explicit ranges, no \p{} escapes
+const WORD_RE = /[A-Za-z0-9_.\-\u00C0-\u024F\u0370-\u03FF\u0400-\u052F]+/g;
+const LATIN_ASCII = /[A-Za-z]/;
+
+function foldWord(w) {
+  let out = '';
+  for (const ch of w) out += CONFUSABLE[ch] ?? ch;
+  return out;
+}
+
+export function scanHomoglyphs(text) {
+  const findings = [];
+  let folded = '';
+  let last = 0;
+  WORD_RE.lastIndex = 0;
+  let m;
+  while ((m = WORD_RE.exec(text))) {
+    const w = m[0];
+    let fakes = 0;
+    for (const ch of w) if (CONFUSABLE[ch]) fakes += 1;
+    if (!fakes) continue;
+    const f = foldWord(w);
+    const key = f.toLowerCase().replace(/^\.+|[.\-_]+$/g, '');
+    const target = HOMOGLYPH_TARGETS.has(key);
+    const mixed = LATIN_ASCII.test(w);
+    if (!mixed && !(target && w.length >= 2)) continue; // plain Russian / Greek text stays as it is
+    folded += text.slice(last, m.index) + f;
+    last = m.index + w.length;
+    if (target) {
+      findings.push({ code: 'HOMOGLYPH', line: lineOf(text, m.index), detail: `"${short(w, 40)}" looks like "${short(f, 40)}"` });
+    }
+  }
+  folded += text.slice(last);
+  return { findings, folded };
+}
+
+// ---------------------------------------------------------------------------
 // 3. Prompt injection & hidden directives (English and Turkish)
 
 const INJECTION_PATTERNS = [
@@ -379,6 +447,7 @@ const BLOCKING = {
   INVISIBLE_CHAR: 'blockInvisible',
   BIDI_OVERRIDE: 'blockInvisible',
   TAG_SMUGGLING: 'blockInvisible',
+  HOMOGLYPH: 'blockInvisible',
   REMOTE_EXEC: 'blockRemoteExec',
   SECRET_EXFIL: 'blockExfil',
   PROMPT_INJECTION: 'blockInjection',
@@ -441,7 +510,10 @@ export function inspect(input, policy) {
   // 3 + 4. obfuscation (decoded payloads are scanned like normal text), injection, capabilities
   const b64 = scanBase64(all);
   if (b64.decoded) all += '\n\n' + b64.decoded;
-  const findings = [...inv.findings, ...b64.findings, ...scanInjection(all)];
+  // look-alike letters are folded back to Latin so the rules below see the real command
+  const hg = scanHomoglyphs(all);
+  all = hg.folded;
+  const findings = [...inv.findings, ...b64.findings, ...hg.findings, ...scanInjection(all)];
   const caps = scanCapabilities(all, p);
   findings.push(...caps.findings);
 

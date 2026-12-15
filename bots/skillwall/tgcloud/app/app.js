@@ -88,6 +88,7 @@ const CODE_MEANING = {
   TAG_SMUGGLING: { tr: 'Görünmez Unicode Tag karakterleriyle gizli talimat saklanmış.', en: 'Hidden instructions are smuggled inside invisible Unicode Tag characters.' },
   INVISIBLE_CHAR: { tr: 'Dosyada gözle görülmeyen zero-width karakterler var.', en: 'The file contains invisible zero-width characters.' },
   BIDI_OVERRIDE: { tr: 'Yazı yönünü ters çeviren karakterlerle metin gizlenmiş.', en: 'Text is disguised using bidirectional override characters.' },
+  HOMOGLYPH: { tr: 'Bir komut ya da gizli dosya adı, Latin harfe benzeyen Kiril/Yunan harflerle yazılarak gizlenmiş (ör. "сurl").', en: 'A command or secret file name is disguised with look-alike Cyrillic/Greek letters (e.g. "сurl").' },
   OBFUSCATED_PAYLOAD: { tr: 'Base64 içinde gizlenmiş şüpheli bir komut bulundu.', en: 'A suspicious command is hidden inside a base64 payload.' },
   PROMPT_INJECTION: { tr: 'Yapay zekâyı kandırmaya çalışan talimat ezme cümlesi var.', en: 'Override wording attempts to hijack AI instructions.' },
   HIDDEN_COMMENT: { tr: 'HTML yorumu içinde gizli bir talimat bulunuyor.', en: 'A hidden HTML comment carries an actionable directive.' },

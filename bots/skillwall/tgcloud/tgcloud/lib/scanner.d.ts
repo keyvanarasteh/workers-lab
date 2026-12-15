@@ -52,4 +52,6 @@ export function decodeBase64(s: string): string;
 export function hostOf(url: string): string;
 export function hostAllowed(host: string, domains: string[]): boolean;
 export function stripInvisible(text: string): string;
+/** Folds Cyrillic / Greek look-alikes in mixed-script words back to Latin; same length and line numbers. */
+export function scanHomoglyphs(text: string): { findings: Finding[]; folded: string };
 export function decide(findings: Finding[], policy: Policy): { decision: Decision; riskScore: number };

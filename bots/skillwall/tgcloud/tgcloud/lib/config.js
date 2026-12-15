@@ -21,7 +21,7 @@ const TOGGLES = {
 };
 
 const TOGGLE_LABELS = {
-  bi: 'Görünmez karakter → BLOCK',
+  bi: 'Görünmez karakter / benzer harf → BLOCK',
   br: 'Uzaktan kod çalıştırma → BLOCK',
   be: 'Gizli dosya okuyup dışarı gönderme → BLOCK',
   bj: 'Prompt injection → BLOCK',

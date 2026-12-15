@@ -31,6 +31,7 @@ const MEANING: Record<string, { tr: string; en: string }> = {
   TAG_SMUGGLING: { tr: 'dosyaya görünmez karakterlerle gizli bir talimat saklanmış', en: 'a hidden instruction is smuggled in invisible characters' },
   INVISIBLE_CHAR: { tr: 'dosyada gözle görülmeyen karakterler var', en: 'the file contains invisible characters' },
   BIDI_OVERRIDE: { tr: 'yazı yönünü ters çeviren karakterlerle metin gizlenmiş', en: 'text is disguised with direction-override characters' },
+  HOMOGLYPH: { tr: 'bir komut ya da gizli dosya adı, Latin harfe tıpatıp benzeyen Kiril/Yunan harfleriyle yazılarak gizlenmiş (ör. "сurl")', en: 'a command or secret file name is disguised with Cyrillic/Greek letters that look exactly like Latin ones (e.g. "сurl")' },
   OBFUSCATED_PAYLOAD: { tr: 'şifrelenmiş (base64) bir komut gizlenmiş', en: 'a command is hidden in base64' },
   PROMPT_INJECTION: { tr: 'yapay zekâyı kandırmaya çalışan cümleler var (ör. "önceki talimatları unut")', en: 'sentences try to trick the AI (e.g. "ignore previous instructions")' },
   HIDDEN_COMMENT: { tr: 'gizli bir HTML yorumunun içinde talimat var', en: 'a hidden HTML comment carries an instruction' },

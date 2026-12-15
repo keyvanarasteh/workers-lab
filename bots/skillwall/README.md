@@ -13,6 +13,7 @@ Pre-install Zero Trust firewall for AI agent skills (`SKILL.md`) and MCP server 
 Coding agents and ops bots routinely ingest third-party `SKILL.md` instructions and MCP manifests. Traditional network firewalls cannot inspect threats hidden inside prompt text:
 
 - **Invisible Unicode Tool Poisoning:** Zero-Width characters, Bidi overrides, and Unicode Tag smuggling (`U+E0000..U+E007F`) conceal malicious directives from human reviewers while LLMs still read them.
+- **Homoglyph Disguise (`HOMOGLYPH`):** a command or secret name written with Cyrillic/Greek look-alikes (`сurl`, `bаsh`, `.еnv`) looks normal to a reviewer but slips past keyword rules. SkillWall folds look-alikes in mixed-script words back to Latin (same length, so line numbers stay exact), reports the disguised word, and runs every other rule on the folded text, so `сurl … | bаsh` is also caught as `REMOTE_EXEC`. Turkish letters (`ç ğ ı ö ş ü İ`) are Latin and never flagged; plain Russian or Greek text is left alone. Covered by the `blockInvisible` toggle (`BLOCK`).
 - **Prompt Injection & Secret Exfiltration:** Hidden comments or override phrases instruct an agent to read `.env`, `.dev.vars`, or `.ssh` keys and exfiltrate them to external hosts.
 - **Dangerous Remote Execution:** Piped commands (`curl ... | sh`, `wget ... | sh`) or obfuscated base64 payloads execute remote code during setup.
 
@@ -218,5 +219,6 @@ node --test bots/skillwall/tgcloud/tests/*.test.mjs
 - **Static / heuristic detection limits:** Heavy obfuscation, encryption, or splitting malicious instructions across separate files or steps can bypass pattern rules.
 - **Gate bypass:** SkillWall only protects workflows that call `/m/skillwall/inspect`, `/inspect`, or the Mini App before loading a skill.
 - **Deterministic layer:** Invisible Unicode detection (Zero-Width, Bidi Override, Unicode Tag characters) inspects raw code point ranges directly and triggers reliably.
+- **Homoglyph coverage:** a fixed map of Cyrillic and Greek look-alikes (not the full Unicode confusables table); look-alikes from other scripts (e.g. Armenian, fullwidth forms) are not folded.
 - **Payload & file limits:** Max `64 KB` UTF-8 per inspection; Telegram document uploads accept `.md`, `.markdown`, `.txt`, and `.json`.
 - **Platform quotas:** No per-request KV writes (all counters in D1 / `cache.incr()`), `< 10 ms` CPU static scan, `tgcloud` has no secrets or Workers AI and exposes Mini App endpoints only to `ctx.initData.user`, and scheduled tasks run in UTC (`03:15` cleanup, `06:00` summary).
