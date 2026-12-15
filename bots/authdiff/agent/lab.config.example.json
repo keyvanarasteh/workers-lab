@@ -1,0 +1,20 @@
+{
+  "label": "juice-shop os-lab run",
+  "base_url": "http://192.168.56.10:3000",
+  "scope": ["192.168.56.10:3000"],
+  "roles": ["anon", "user_a", "user_b", "admin"],
+  "admin_roles": ["admin"],
+  "delay_ms": 300,
+  "max_requests": 300,
+  "timeout_ms": 8000,
+  "verb_probe": true,
+  "sensitive_keys": ["role", "isAdmin", "password", "passwordHash", "token", "totpSecret", "email", "phone", "address"],
+  "deny_patterns": ["unauthori[sz]ed", "forbidden", "access denied", "not allowed", "permission"],
+  "requests": [
+    { "req": "basket-a", "path": "/rest/basket/1", "path_template": "/rest/basket/{id}", "owner": "user_a" },
+    { "req": "basket-b", "path": "/rest/basket/2", "path_template": "/rest/basket/{id}", "owner": "user_b" },
+    { "req": "users-list", "path": "/api/Users", "path_template": "/api/Users", "admin_only": true },
+    { "req": "products", "path": "/api/Products", "path_template": "/api/Products", "public": true },
+    { "req": "whoami", "path": "/rest/user/whoami", "path_template": "/rest/user/whoami", "self": true }
+  ]
+}
