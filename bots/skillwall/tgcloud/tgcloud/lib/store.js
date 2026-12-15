@@ -5,6 +5,7 @@ import { ADMIN_KEY, normalizeIds } from './engine/admin.js';
 import { send } from './engine/bot.js';
 import { escapeHtml } from './engine/format.js';
 import { UserError } from './engine/validate.js';
+import { describe } from './describe.js';
 import { DEFAULT_POLICY, normalizePolicy } from './scanner.js';
 
 export const KEEP_DAYS = 30;
@@ -144,7 +145,7 @@ export function formatResult(r) {
   if (shown.length) {
     lines.push('', '<b>Bulgular</b>');
     for (const f of shown.slice(0, 5)) {
-      lines.push(`• <code>${escapeHtml(f.code)}</code> (${place(f)}): ${escapeHtml(f.detail)}`);
+      lines.push(`• <code>${escapeHtml(f.code)}</code> (${place(f)}): ${escapeHtml(describe(f, 'tr'))}`);
     }
     if (shown.length > 5) lines.push(`… ve ${shown.length - 5} bulgu daha`);
   } else {
@@ -164,6 +165,6 @@ export function formatFindings(row) {
   } catch {
     list = [];
   }
-  const lines = list.map((f) => `• <code>${escapeHtml(f.code)}</code> (${place(f)}): ${escapeHtml(f.detail)}`);
+  const lines = list.map((f) => `• <code>${escapeHtml(f.code)}</code> (${place(f)}): ${escapeHtml(describe(f, 'tr'))}`);
   return `#${escapeHtml(row.id)} <code>${escapeHtml(row.name)}</code> — ${escapeHtml(row.decision)}\n${lines.join('\n') || 'Şüpheli bir şey bulunmadı.'}`;
 }

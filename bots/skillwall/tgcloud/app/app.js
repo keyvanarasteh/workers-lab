@@ -215,7 +215,7 @@ function renderResult(r) {
       const codeEl = document.createElement('code');
       codeEl.textContent = f.code;
       li.appendChild(codeEl);
-      li.appendChild(document.createTextNode(` (${formatPlace(f)}): ${f.detail}`));
+      li.appendChild(document.createTextNode(` (${formatPlace(f)}): ${f.text || f.detail}`));
       const meaning = CODE_MEANING[f.code] && CODE_MEANING[f.code][lang];
       if (meaning) {
         const sub = document.createElement('span');

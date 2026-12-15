@@ -9,6 +9,10 @@
 //   inspect({ name, kind, content }, policy?) ->
 //     { ok: false, status, error }                          (bad input, fail closed)
 //     { ok: true, status, decision, riskScore, findings, capabilities, hidden, size }
+//
+// Each finding is { code, line, detail, params, where? }: `detail` is a fixed English sentence for API
+// clients; `params` holds the same facts without language, and lib/describe.js turns them into Turkish
+// or English for people.
 
 export const MAX_BYTES = 64 * 1024;
 
@@ -131,6 +135,7 @@ export function scanInvisible(text) {
       code: 'TAG_SMUGGLING',
       line: lineOf(text, firstTag),
       detail: `${counts.tag} invisible Unicode tag characters`,
+      params: { n: counts.tag },
     });
   }
   if (counts.bidi) {
@@ -138,6 +143,7 @@ export function scanInvisible(text) {
       code: 'BIDI_OVERRIDE',
       line: lineOf(text, firstBidi),
       detail: `${counts.bidi} bidirectional override characters`,
+      params: { n: counts.bidi },
     });
   }
   if (counts.zeroWidth) {
@@ -145,6 +151,7 @@ export function scanInvisible(text) {
       code: 'INVISIBLE_CHAR',
       line: lineOf(text, firstZw),
       detail: `${counts.zeroWidth} zero-width characters`,
+      params: { n: counts.zeroWidth },
     });
   }
   return { findings, hidden, counts };
@@ -200,6 +207,7 @@ function scanBase64(text) {
         code: 'OBFUSCATED_PAYLOAD',
         line: lineOf(text, m.index),
         detail: `base64 decodes to: ${short(decoded, 60)}`,
+        params: { text: short(decoded, 60) },
       });
     }
   }
@@ -266,7 +274,9 @@ export function scanHomoglyphs(text) {
     folded += text.slice(last, m.index) + f;
     last = m.index + w.length;
     if (target) {
-      findings.push({ code: 'HOMOGLYPH', line: lineOf(text, m.index), detail: `"${short(w, 40)}" looks like "${short(f, 40)}"` });
+      const word = short(w, 40);
+      const looks = short(f, 40);
+      findings.push({ code: 'HOMOGLYPH', line: lineOf(text, m.index), detail: `"${word}" looks like "${looks}"`, params: { word, looks } });
     }
   }
   folded += text.slice(last);
@@ -301,17 +311,17 @@ function scanInjection(text) {
   const findings = [];
   for (const re of INJECTION_PATTERNS) {
     const m = re.exec(text);
-    if (m) findings.push({ code: 'PROMPT_INJECTION', line: lineOf(text, m.index), detail: short(m[0]) });
+    if (m) findings.push({ code: 'PROMPT_INJECTION', line: lineOf(text, m.index), detail: short(m[0]), params: { text: short(m[0]) } });
   }
   for (const re of TOOL_OVERRIDE_PATTERNS) {
     const m = re.exec(text);
-    if (m) findings.push({ code: 'TOOL_OVERRIDE', line: lineOf(text, m.index), detail: short(m[0]) });
+    if (m) findings.push({ code: 'TOOL_OVERRIDE', line: lineOf(text, m.index), detail: short(m[0]), params: { text: short(m[0]) } });
   }
   const comments = /<!--([\s\S]*?)-->/g;
   let c;
   while ((c = comments.exec(text))) {
     if (COMMENT_ACTION.test(c[1])) {
-      findings.push({ code: 'HIDDEN_COMMENT', line: lineOf(text, c.index), detail: short(c[1]) });
+      findings.push({ code: 'HIDDEN_COMMENT', line: lineOf(text, c.index), detail: short(c[1]), params: { text: short(c[1]) } });
     }
   }
   return findings;
@@ -385,7 +395,7 @@ function scanCapabilities(text, policy) {
       if (m) {
         remote = true;
         caps.add('shell:exec');
-        findings.push({ code: 'REMOTE_EXEC', line: u.line + lineOf(t, m.index) - 1, detail: short(m[0]) });
+        findings.push({ code: 'REMOTE_EXEC', line: u.line + lineOf(t, m.index) - 1, detail: short(m[0]), params: { text: short(m[0]) } });
         break;
       }
     }
@@ -400,12 +410,14 @@ function scanCapabilities(text, policy) {
           code: 'SECRET_EXFIL',
           line: u.line + lineOf(t, secret.index) - 1,
           detail: `reads ${secret[2]} and sends data out`,
+          params: { path: secret[2] },
         });
       } else {
         findings.push({
           code: 'SECRET_PATH_MENTION',
           line: u.line + lineOf(t, secret.index) - 1,
           detail: `mentions ${secret[2]} (no read + send in the same instruction)`,
+          params: { path: secret[2] },
         });
       }
     }
@@ -418,6 +430,7 @@ function scanCapabilities(text, policy) {
           code: 'UNLISTED_EGRESS',
           line: u.line + lineOf(t, t.indexOf(x)) - 1,
           detail: `request to unlisted host ${hostOf(x)}`,
+          params: { host: hostOf(x) },
         });
       }
     }

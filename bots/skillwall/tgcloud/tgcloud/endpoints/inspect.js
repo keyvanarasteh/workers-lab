@@ -1,5 +1,6 @@
 import { EndpointError } from 'sdk';
 import { rateLimit } from '../lib/engine/ratelimit.js';
+import { describe, localeOf } from '../lib/describe.js';
 import { inspect } from '../lib/scanner.js';
 import { alertAdmins, loadPolicy, recordInspection } from '../lib/store.js';
 
@@ -22,5 +23,7 @@ export default async function (input, ctx) {
   if (r.decision === 'BLOCK') {
     await alertAdmins(r, 'miniapp', id, userId);
   }
-  return { id, ...r };
+  // each finding also gets `text`: its detail in the caller's language
+  const locale = localeOf(ctx.initData.user.language_code);
+  return { id, ...r, findings: r.findings.map((f) => ({ ...f, text: describe(f, locale) })) };
 }

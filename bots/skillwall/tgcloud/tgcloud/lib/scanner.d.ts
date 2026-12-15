@@ -2,11 +2,23 @@
 
 export type Decision = 'ALLOW' | 'WARN' | 'BLOCK';
 
+export interface FindingParams {
+  n?: number;
+  text?: string;
+  path?: string;
+  host?: string;
+  word?: string;
+  looks?: string;
+}
+
 export interface Finding {
   code: string;
   /** 1-based line in the file; 0 when the finding is in text the scanner decoded (see `where`) */
   line: number;
+  /** a fixed English sentence, kept for API clients; people see describe(finding, locale) instead */
   detail: string;
+  /** the same facts without language (count, path, host, quoted text, ...); absent in rows stored before it existed */
+  params?: FindingParams;
   /** set when `line` is 0: hidden (Unicode tags), decoded (base64) or mcp (a JSON string value) */
   where?: 'hidden' | 'decoded' | 'mcp';
 }

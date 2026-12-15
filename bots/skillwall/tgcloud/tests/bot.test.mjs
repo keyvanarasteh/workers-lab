@@ -33,6 +33,7 @@ test('/inspect blocks exfiltration, keeps metadata only, alerts admins and enfor
   const messages = sent();
   assert.match(messages[0]?.text ?? '', /BLOCK/);
   assert.match(messages[0]?.text ?? '', /SECRET_EXFIL/);
+  assert.match(messages[0]?.text ?? '', /\.env dosyasını okuyup veriyi dışarı gönderiyor/, 'finding detail in Turkish');
   assert.ok(messages.some((m) => m.chat_id === 999 && /SkillWall BLOCK/.test(m.text)), 'admin alerted');
 
   const rows = await db.select().from(inspections).all();
@@ -124,6 +125,9 @@ test('Mini App inspect endpoint enforces initData auth, rate limits via cache.in
   const ctx = { initData: { user: { id: 42, first_name: 'Ada' } } };
   const res = await inspectEndpoint({ name: 'x.md', kind: 'skill', content: EXFIL }, ctx);
   assert.equal(res.decision, 'BLOCK');
+  assert.equal(res.findings.find((f) => f.code === 'SECRET_EXFIL').text, 'reads .env and sends data out', 'English by default');
+  const trRes = await inspectEndpoint({ name: 'x.md', kind: 'skill', content: EXFIL }, { initData: { user: { id: 42, language_code: 'tr' } } });
+  assert.equal(trRes.findings.find((f) => f.code === 'SECRET_EXFIL').text, '.env dosyasını okuyup veriyi dışarı gönderiyor');
   assert.ok(sent().some((m) => m.chat_id === 999 && /miniapp/.test(m.text)));
 
   await assert.rejects(inspectEndpoint({ name: 'x.md', kind: 'skill', content: '' }, ctx), /EMPTY_CONTENT/);

@@ -70,6 +70,8 @@ flowchart LR
 
 **API Key Storage:** On the Workers HTTP gate (`POST /m/skillwall/inspect`), client Bearer keys live **only** in the `SKILLWALL_API_KEYS` Worker secret (comma-separated) and are compared via SHA-256 constant-time hashing (`sha256Hex` + `safeEqual`). API keys are **never** stored in D1 or shown in chat.
 
+**Finding language:** the scanner stays language-neutral. Every finding is `{ code, line, detail, params, where? }`: `detail` is a fixed English sentence kept for API and CI clients, and `params` holds the same facts without language (a count, a secret path, a host, or a quoted piece of the file). [`describe.js`](tgcloud/tgcloud/lib/describe.js) (pure JS, shared by both halves) turns them into Turkish or English: the Workers bot follows the user's language, the `tgcloud` bot answers in Turkish, and both Mini App endpoints add a localized `text` to each finding. Quoted file text is never translated, and rows stored before `params` existed keep showing their English `detail`.
+
 ### Pre-Install Gate CLI (`gate/skillwall-install.mjs`)
 
 A dependency-free Node 18+ script that puts the HTTP gate in front of a real install. It reads the file, posts it to `POST /m/skillwall/inspect`, and copies it into the target folder **only** if SkillWall allows it:

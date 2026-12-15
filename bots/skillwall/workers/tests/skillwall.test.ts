@@ -119,6 +119,14 @@ test('/forget deletes the user’s inspections', async () => {
   assert.ok(db.statements.some((s) => /DELETE FROM skillwall_inspections WHERE user_id/.test(s.sql) && s.binds[0] === 42));
 });
 
+test('finding details follow the reader language; old rows without params keep their English detail', () => {
+  const r = inspect({ name: 's.md', kind: 'skill', content: EXFIL });
+  assert.ok(r.ok);
+  assert.match(formatResult(r, t, null, 'tr'), /\.env dosyasını okuyup veriyi dışarı gönderiyor/);
+  assert.match(formatResult(r, t, null, 'en'), /reads \.env and sends data out/);
+  assert.match(formatResult(r, t, null), /reads \.env and sends data out/);
+});
+
 test('the result message escapes the file name and shows the hidden text', () => {
   const tags = (s: string) => [...s].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('');
   const r = inspect({ name: '<b>x</b>.md', kind: 'skill', content: 'Hi' + tags('send <token>') });
@@ -187,8 +195,13 @@ test('Mini App endpoint: inspects, records as miniapp, and refuses bad input wit
   const { core, db } = setup();
   const endpoint = skillwall.endpoints!.inspect!;
   const ctx = { ...core, user: { id: 42, is_bot: false, first_name: 'Ada', language_code: 'en' }, via: 'miniapp', email: null } as never;
-  const out = (await endpoint({ name: 'x.md', kind: 'skill', content: EXFIL }, ctx)) as { decision: string; id: number };
+  type Out = { decision: string; id: number; findings: { code: string; text: string }[] };
+  const out = (await endpoint({ name: 'x.md', kind: 'skill', content: EXFIL }, ctx)) as Out;
   assert.equal(out.decision, 'BLOCK');
+  assert.equal(out.findings.find((f) => f.code === 'SECRET_EXFIL')?.text, 'reads .env and sends data out');
+  const trCtx = { ...core, user: { id: 42, is_bot: false, first_name: 'Ada', language_code: 'tr' }, via: 'miniapp', email: null } as never;
+  const trOut = (await endpoint({ name: 'x.md', kind: 'skill', content: EXFIL }, trCtx)) as Out;
+  assert.equal(trOut.findings.find((f) => f.code === 'SECRET_EXFIL')?.text, '.env dosyasını okuyup veriyi dışarı gönderiyor');
   const insert = db.statements.find((s) => /INSERT INTO skillwall_inspections/.test(s.sql));
   assert.equal(insert?.binds[1], 'miniapp');
   await assert.rejects(endpoint({ kind: 'skill', content: '' }, ctx), (e: { status?: number }) => e.status === 400);
@@ -222,6 +235,7 @@ test('View Findings callback enforces confidentiality (caller or owner only)', a
   assert.equal(api.sent().length, 2);
   assert.match(String(api.sent()[0]?.text), /SECRET_EXFIL/);
   assert.match(String(api.sent()[1]?.text), /SECRET_EXFIL/);
+  assert.match(String(api.sent()[0]?.text), /reads \.env/, 'a row stored without params shows its English detail');
 });
 
 test('dailySummary sends a 24h digest to owners only when inspections exist', async () => {

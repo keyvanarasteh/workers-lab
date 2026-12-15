@@ -7,6 +7,7 @@ import {
   DEFAULT_POLICY, inspect, MAX_BYTES, normalizePolicy,
   type InspectResult, type Policy,
 } from '../tgcloud/tgcloud/lib/scanner.js';
+import { describe, localeOf } from '../tgcloud/tgcloud/lib/describe.js';
 import { en, tr } from './locales';
 
 /**
@@ -169,7 +170,7 @@ const ICON = { ALLOW: '✅', WARN: '⚠️', BLOCK: '⛔' } as const;
 export const place = (f: { line: number; where?: string }, t: AppContext['t']) =>
   f.line > 0 ? `${t('sw_line')} ${f.line}` : t(`sw_where_${f.where ?? 'hidden'}`);
 
-export function formatResult(r: Inspected, t: AppContext['t'], aiText: string | null): string {
+export function formatResult(r: Inspected, t: AppContext['t'], aiText: string | null, locale = 'en'): string {
   const lines = [
     `${ICON[r.decision]} <b>SkillWall — ${r.decision}</b> (risk ${r.riskScore}/100)`,
     t('sw_file', { name: escapeHtml(r.name), kind: r.kind, kb: (r.size / 1024).toFixed(1) }),
@@ -177,7 +178,7 @@ export function formatResult(r: Inspected, t: AppContext['t'], aiText: string | 
   const shown = r.findings.filter((f) => f.code !== 'SECRET_PATH_MENTION');
   if (shown.length) {
     lines.push('', t('sw_findings'));
-    for (const f of shown.slice(0, 5)) lines.push(`• <code>${f.code}</code> (${place(f, t)}): ${escapeHtml(f.detail)}`);
+    for (const f of shown.slice(0, 5)) lines.push(`• <code>${f.code}</code> (${place(f, t)}): ${escapeHtml(describe(f, locale))}`);
     if (shown.length > 5) lines.push(t('sw_more', { n: shown.length - 5 }));
   } else {
     lines.push('', t('sw_clean'));
@@ -212,7 +213,7 @@ async function inspectAndReply(c: AppContext, name: string, content: string): Pr
   }
   const id = await record(c.env.DB, r, 'telegram', c.userId);
   const aiText = await explain(c.env, r, c.locale);
-  await c.replyWithKeyboard(formatResult(r, c.t, aiText), [[btn(c.t('sw_view'), `sw:f:${id}`)]]);
+  await c.replyWithKeyboard(formatResult(r, c.t, aiText, c.locale), [[btn(c.t('sw_view'), `sw:f:${id}`)]]);
   if (r.decision === 'BLOCK') c.core.waitUntil(alertOwners(c.api, c.env, r, 'telegram', id, c.userId));
 }
 
@@ -430,9 +431,11 @@ const inspectEndpoint = defineEndpoint('inspect', async (input: Record<string, u
   const r = inspect(input, await loadPolicy(c.env.DB));
   if (!r.ok) throw new HttpError(r.status, r.error);
   const id = await record(c.env.DB, r, 'miniapp', c.user.id);
-  const aiText = await explain(c.env, r, c.user.language_code === 'tr' ? 'tr' : 'en');
+  const locale = localeOf(c.user.language_code);
+  const aiText = await explain(c.env, r, locale);
   if (r.decision === 'BLOCK') c.waitUntil(alertOwners(c.api, c.env, r, 'miniapp', id, c.user.id));
-  return { id, ...r, explanation: aiText };
+  // each finding also gets `text`: its detail in the caller's language
+  return { id, ...r, findings: r.findings.map((f) => ({ ...f, text: describe(f, locale) })), explanation: aiText };
 });
 
 // ---------------------------------------------------------------------------
@@ -491,13 +494,13 @@ export default defineModule({
       // findings are confidential: only the user who ran the scan, or an owner
       if (!row || (row.user_id !== c.userId && !isGlobalAdmin(c))) return c.answer(c.t('sw_not_found'), { show_alert: true });
       await c.answer();
-      let findings: { code: string; line: number; detail: string; where?: string }[] = [];
+      let findings: Inspected['findings'] = [];
       try {
         findings = JSON.parse(row.findings);
       } catch {
         findings = [];
       }
-      const lines = findings.map((f) => `• <code>${escapeHtml(f.code)}</code> (${place(f, c.t)}): ${escapeHtml(f.detail)}`);
+      const lines = findings.map((f) => `• <code>${escapeHtml(f.code)}</code> (${place(f, c.t)}): ${escapeHtml(describe(f, c.locale))}`);
       return c.reply(`#${id} <code>${escapeHtml(row.name)}</code> — ${escapeHtml(row.decision)}\n${lines.join('\n') || c.t('sw_clean')}`);
     });
 
