@@ -1,10 +1,10 @@
 import {
-  defineEndpoint, defineModule, escapeHtml, guarded, HttpError, list, log, ownerOnly, rateLimit,
-  type AppContext, type BotContext, type EndpointContext,
+  defineEndpoint, defineModule, escapeHtml, guarded, HttpError, isGlobalAdmin, list, log, rateLimit,
+  type AppContext, type BotContext, type EndpointContext, type Middleware,
 } from '@workers-lab/engine';
 import { normalizeScopeEntry } from './batch';
 import { cellsOf, counts, findingText, matrixText, runLine } from './format';
-import { ingest, processBatch } from './ingest';
+import { agentKeyFor, ingest, processBatch } from './ingest';
 import { en, tr } from './locales';
 import { runButtons } from './notify';
 import {
@@ -16,6 +16,25 @@ const RUN_ID_RE = /^[a-f0-9]{12}$/;
 const TRIAGE_CODES: Record<string, Triage> = { c: 'confirmed', f: 'false_positive', p: 'public' };
 /** The Mini App upload goes through the engine's endpoint body cap (16 KB); bigger batches use the signed route. */
 const UPLOAD_MAX = 16_000;
+
+/**
+ * Admins in ADMIN_CHAT_IDS only, and only in their private chat with the bot: findings and the audit log
+ * must never be posted into a group, even when an admin types the command there.
+ */
+function privateOwner(): Middleware {
+  return async (c, next) => {
+    if (!isGlobalAdmin(c)) {
+      await c.reply(c.t('admins_only'));
+      return;
+    }
+    if (!c.isPrivate) {
+      await c.reply(c.t('private_only'));
+      return;
+    }
+    await next();
+  };
+}
+const admin = (h: Parameters<typeof guarded>[1]) => guarded(privateOwner(), h);
 
 // ── commands ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -56,6 +75,7 @@ async function showCritical(c: AppContext, runId: string): Promise<unknown> {
   for (const f of findings.slice(0, 5)) {
     await c.replyWithKeyboard(findingText(f), triageButtons(f.id, (k) => c.t(k)));
   }
+  if (findings.length > 5) await c.reply(c.t('more_critical', { n: String(findings.length - 5), run: escapeHtml(runId) }));
   return null;
 }
 
@@ -121,8 +141,11 @@ const epRejections = defineEndpoint('ad_rejections', async (_input: Record<strin
 const epUpload = defineEndpoint('ad_upload', async (input: Record<string, unknown>, c: EndpointContext) => {
   const admin = adminOf(c);
   if (!(await rateLimit(c.env.DB, `ad-ingest:${admin}`, 10, 3600))) throw new HttpError(429, 'At most 10 batches per hour');
-  const text = typeof input.batch === 'string' ? input.batch : '';
-  if (!text || text.length > UPLOAD_MAX) throw new HttpError(413, 'Paste a batch under 16 KB here; send bigger ones with the agent (--send).');
+  // The Mini App sends the parsed object (no string escaping), so the engine's 16 KB body cap fits ~16 KB of batch.
+  const raw = input.batch;
+  if (raw === undefined || raw === null || raw === '') throw new HttpError(400, 'Paste a batch first.');
+  const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
+  if (text.length > UPLOAD_MAX) throw new HttpError(413, 'Paste a batch under 16 KB here; send bigger ones with the agent (--send).');
   const r = await processBatch(c.env.DB, admin, text, 'miniapp');
   return r.ok ? { ok: true, run: r.runId, counts: r.counts } : { ok: false, code: r.code, message: r.message };
 });
@@ -154,12 +177,13 @@ export default defineModule({
     { command: 'matrix', description: { tr: 'Rol × uç nokta matrisi', en: 'Role × endpoint matrix' }, admin: true },
     { command: 'finding', description: { tr: 'Bir bulgunun kartı', en: 'One finding card' }, admin: true },
     { command: 'logs', description: { tr: 'Kayıt defteri', en: 'Audit log' }, admin: true },
+    { command: 'agentkey', description: { tr: 'Yerel ajanın imza anahtarı', en: 'Signing key for the local agent' }, admin: true },
   ],
   locales: { tr, en },
   register(r) {
-    r.onCommand('roe', guarded(ownerOnly(), (c) => c.reply(c.t('roe'))));
-    r.onCommand('scope', guarded(ownerOnly(), (c, cmd) => scopeCommand(c, cmd.args)));
-    r.onCommand('runs', guarded(ownerOnly(), async (c) => {
+    r.onCommand('roe', admin((c) => c.reply(c.t('roe'))));
+    r.onCommand('scope', admin((c, cmd) => scopeCommand(c, cmd.args)));
+    r.onCommand('runs', admin(async (c) => {
       const runs = await listRuns(c.env.DB, c.userId ?? 0, 10);
       if (!runs.length) return c.reply(c.t('runs_empty'));
       return c.replyWithKeyboard(
@@ -167,15 +191,15 @@ export default defineModule({
         runs.slice(0, 5).map((run) => [{ text: `🗺 ${run.id}`, data: `ad:m:${run.id}` }]),
       );
     }));
-    r.onCommand('matrix', guarded(ownerOnly(), (c, cmd) => (cmd.args.trim() ? showMatrix(c, cmd.args.trim()) : c.reply(c.t('usage_matrix')))));
-    r.onCommand('finding', guarded(ownerOnly(), async (c, cmd) => {
+    r.onCommand('matrix', admin((c, cmd) => (cmd.args.trim() ? showMatrix(c, cmd.args.trim()) : c.reply(c.t('usage_matrix')))));
+    r.onCommand('finding', admin(async (c, cmd) => {
       const id = Number(cmd.args.trim());
       if (!Number.isInteger(id) || id <= 0) return c.reply(c.t('usage_finding'));
       const f = await getFinding(c.env.DB, c.userId ?? 0, id);
       if (!f) return c.reply(c.t('finding_missing'));
       return c.replyWithKeyboard(findingText(f), triageButtons(f.id, (k) => c.t(k)));
     }));
-    r.onCommand('logs', guarded(ownerOnly(), async (c) => {
+    r.onCommand('logs', admin(async (c) => {
       const rows = await listAudit(c.env.DB, c.userId ?? 0, 15);
       if (!rows.length) return c.reply(c.t('logs_empty'));
       const lines = rows.map((a) => {
@@ -185,10 +209,19 @@ export default defineModule({
       return c.reply(`${c.t('logs_title')}\n${lines.join('\n')}`);
     }));
 
+    r.onCommand('agentkey', admin(async (c) => {
+      const master = (c.env as { AUTHDIFF_AGENT_KEY?: string }).AUTHDIFF_AGENT_KEY;
+      if (!master) return c.reply(c.t('agentkey_closed'));
+      const key = await agentKeyFor(master, String(c.userId));
+      await audit(c.env.DB, c.userId ?? 0, 'agent_key', null, 'ok');
+      return c.reply(c.t('agentkey', { key, id: String(c.userId) }));
+    }));
+
     r.onCallbackPrefix('ad:', async (c, { rest }) => {
-      if (!list(c.env.ADMIN_CHAT_IDS).includes(String(c.userId))) return c.answer(c.t('admins_only'), { show_alert: true });
+      if (!isGlobalAdmin(c)) return c.answer(c.t('admins_only'), { show_alert: true });
+      if (!c.isPrivate) return c.answer(c.t('private_only'), { show_alert: true });
       const [kind, id, extra] = rest.split(':');
-      const admin = c.userId ?? 0;
+      const me = c.userId ?? 0;
       await c.answer();
       if (kind === 'm' && id) return showMatrix(c, id);
       if (kind === 'c' && id) return showCritical(c, id);
@@ -196,15 +229,16 @@ export default defineModule({
         return c.replyWithKeyboard(c.t('confirm_delete'), [[{ text: c.t('btn_yes_delete'), data: `ad:dy:${id}` }]]);
       }
       if (kind === 'dy' && id && RUN_ID_RE.test(id)) {
-        const ok = await deleteRun(c.env.DB, admin, id);
-        await audit(c.env.DB, admin, 'delete_run', id, ok ? 'ok' : 'NOT_FOUND');
+        const ok = await deleteRun(c.env.DB, me, id);
+        await audit(c.env.DB, me, 'delete_run', id, ok ? 'ok' : 'NOT_FOUND');
         return c.reply(c.t(ok ? 'run_deleted' : 'run_missing'));
       }
-      if (kind === 't' && id && extra && TRIAGE_CODES[extra]) {
+      if (kind === 't' && id && extra && Object.hasOwn(TRIAGE_CODES, extra)) {
+        const state = TRIAGE_CODES[extra]!;
         const fid = Number(id);
-        const ok = Number.isInteger(fid) && (await setTriage(c.env.DB, admin, fid, TRIAGE_CODES[extra]));
-        await audit(c.env.DB, admin, 'triage', `#${id}`, ok ? TRIAGE_CODES[extra] : 'NOT_FOUND');
-        return c.reply(ok ? c.t('triage_saved', { state: TRIAGE_CODES[extra] }) : c.t('finding_missing'));
+        const ok = Number.isInteger(fid) && (await setTriage(c.env.DB, me, fid, state));
+        await audit(c.env.DB, me, 'triage', `#${id}`, ok ? state : 'NOT_FOUND');
+        return c.reply(ok ? c.t('triage_saved', { state }) : c.t('finding_missing'));
       }
       return null;
     });

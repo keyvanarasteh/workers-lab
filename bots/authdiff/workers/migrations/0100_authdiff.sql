@@ -21,11 +21,13 @@ CREATE TABLE IF NOT EXISTS ad_runs (
   created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ad_runs_admin ON ad_runs(admin_id, created_at);
+CREATE INDEX IF NOT EXISTS ad_runs_created ON ad_runs(created_at);
 
 CREATE TABLE IF NOT EXISTS ad_findings (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id        TEXT NOT NULL,
   admin_id      INTEGER NOT NULL,
+  req           TEXT NOT NULL,
   verdict       TEXT NOT NULL,
   severity      TEXT NOT NULL,
   owasp         TEXT NOT NULL,
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS ad_findings (
 );
 CREATE INDEX IF NOT EXISTS ad_findings_run ON ad_findings(run_id);
 CREATE INDEX IF NOT EXISTS ad_findings_admin ON ad_findings(admin_id, created_at);
+CREATE INDEX IF NOT EXISTS ad_findings_created ON ad_findings(created_at);
 
 -- Every target-related action and every refusal: who, what, target, result, when.
 CREATE TABLE IF NOT EXISTS ad_audit (
@@ -50,9 +53,11 @@ CREATE TABLE IF NOT EXISTS ad_audit (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ad_audit_actor ON ad_audit(actor_id, created_at);
+CREATE INDEX IF NOT EXISTS ad_audit_created ON ad_audit(created_at);
 
 -- Used ingest nonces, kept until the signature window has passed (replay protection).
 CREATE TABLE IF NOT EXISTS ad_nonces (
   nonce      TEXT PRIMARY KEY,
   expires_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS ad_nonces_expires ON ad_nonces(expires_at);

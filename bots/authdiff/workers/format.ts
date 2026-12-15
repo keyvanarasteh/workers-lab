@@ -1,4 +1,5 @@
-// Text views shared by commands, callbacks and the ingest notification. Everything is HTML-escaped.
+// Text views shared by commands, callbacks and the ingest notification. Everything is HTML-escaped and
+// long fields are shortened, so no message reaches Telegram's 4,096-character limit.
 import { escapeHtml } from '@workers-lab/engine';
 import type { DiffCell, Verdict } from './diff';
 import type { FindingRow, RunRow } from './store';
@@ -17,6 +18,9 @@ const LAB_STEPS: Record<string, string> = {
   FIELD_LEAK: 'Call the endpoint as {role}; the answer contains sensitive keys.',
   VERB_BYPASS: 'As {role}: GET is refused, but {probe} succeeds on the same URL.',
 };
+
+/** Shortens before escaping, so an entity is never cut in half. */
+export const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function counts(run: RunRow): Record<string, number> {
   try {
@@ -40,7 +44,7 @@ const amber = (c: Record<string, number>) => (c.BOLA_LIKELY ?? 0) + (c.FIELD_LEA
 export function runLine(run: RunRow): string {
   const c = counts(run);
   const date = new Date(run.created_at * 1000).toISOString().slice(0, 16).replace('T', ' ');
-  return `<code>${escapeHtml(run.id)}</code> · ${date} · ${escapeHtml(run.target_hosts)} · 🟥${red(c)} 🟧${amber(c)} 🟩${c.ENFORCED ?? 0}`;
+  return `<code>${escapeHtml(run.id)}</code> · ${date} · ${escapeHtml(cut(run.target_hosts, 60))} · 🟥${red(c)} 🟧${amber(c)} 🟩${c.ENFORCED ?? 0}`;
 }
 
 /** A compact Role × Endpoint matrix for Telegram: one line per path template. */
@@ -60,10 +64,10 @@ export function matrixText(run: RunRow): string {
     if (!prev || rank(cell.verdict) < rank(prev)) row.set(cell.role, cell.verdict);
     rows.set(key, row);
   }
-  const header = `<b>Run ${escapeHtml(run.id)}</b> · ${escapeHtml(run.label)}\n<code>${roles.map((r) => r.slice(0, 6).padEnd(6)).join(' ')}</code>`;
+  const header = `<b>Run ${escapeHtml(run.id)}</b> · ${escapeHtml(cut(run.label, 60))}\n<code>${roles.map((r) => r.slice(0, 6).padEnd(6)).join(' ')}</code>`;
   const lines = [...rows.entries()].slice(0, 40).map(([key, row]) => {
     const icons = roles.map((r) => (row.get(r) ? ICON[row.get(r)!] : '  ')).join('     ');
-    return `${icons}  ${escapeHtml(key)}`;
+    return `${icons}  ${escapeHtml(cut(key, 70))}`;
   });
   return `${header}\n${lines.join('\n')}\n\n🟥 bypass · 🟧 leak/likely · 🟩 enforced · ⬜ public/baseline`;
 }
@@ -85,7 +89,7 @@ export function findingText(f: FindingRow): string {
   const evidence = Object.entries(ev).map(([k, v]) => `${k}=${String(v)}`).join(', ');
   return (
     `${ICON[f.verdict as Verdict] ?? '•'} <b>#${f.id} ${escapeHtml(f.verdict)}</b> (${escapeHtml(f.severity)}, ${escapeHtml(f.owasp)})\n` +
-    `<code>${escapeHtml(f.method)} ${escapeHtml(f.path_template)}</code>\n` +
+    `<code>${escapeHtml(f.method)} ${escapeHtml(cut(f.path_template, 120))}</code>\n` +
     `role: <b>${escapeHtml(f.role)}</b>${f.owner_role ? ` · owner: ${escapeHtml(f.owner_role)}` : ''} · triage: ${escapeHtml(f.triage)}\n` +
     `evidence: <code>${escapeHtml(evidence)}</code>\n` +
     `lab repro: ${escapeHtml(step)}`
@@ -94,10 +98,11 @@ export function findingText(f: FindingRow): string {
 
 export function summaryText(run: RunRow, findings: FindingRow[]): string {
   const c = counts(run);
-  const top = findings.slice(0, 5).map((f) => `${ICON[f.verdict as Verdict] ?? '•'} #${f.id} ${escapeHtml(f.verdict)} · ${escapeHtml(f.role)} · <code>${escapeHtml(f.path_template)}</code>`);
+  const top = findings.slice(0, 5).map((f) => `${ICON[f.verdict as Verdict] ?? '•'} #${f.id} ${escapeHtml(f.verdict)} · ${escapeHtml(f.role)} · <code>${escapeHtml(cut(f.path_template, 70))}</code>`);
   return (
-    `🔎 <b>AuthDiff run ${escapeHtml(run.id)}</b>\n${escapeHtml(run.target_hosts)} · ${escapeHtml(run.label)}\n` +
+    `🔎 <b>AuthDiff run ${escapeHtml(run.id)}</b>\n${escapeHtml(cut(run.target_hosts, 120))} · ${escapeHtml(cut(run.label, 60))}\n` +
     `🟥 ${red(c)} bypass · 🟧 ${amber(c)} leak/likely · 🟩 ${c.ENFORCED ?? 0} enforced\n` +
-    (top.length ? `\n${top.join('\n')}` : '\nNo findings.')
+    (top.length ? `\n${top.join('\n')}` : '\nNo findings.') +
+    (findings.length > top.length ? `\n… +${findings.length - top.length} more (/matrix ${escapeHtml(run.id)})` : '')
   );
 }

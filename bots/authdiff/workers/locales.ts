@@ -31,6 +31,10 @@ export const tr: Record<string, string> = {
   btn_fp: '🚫 Yanlış alarm',
   btn_public: '🌐 Herkese açık',
   no_critical: 'Bu çalıştırmada yüksek önemli bulgu yok.',
+  more_critical: '… ve {n} yüksek bulgu daha: <code>/matrix {run}</code>',
+  private_only: 'AuthDiff bulguları gizlidir: bu komutu botla özel sohbette kullanın.',
+  agentkey: '<b>Yerel ajan imza anahtarı</b> (yalnızca sizin için)\n<code>{key}</code>\n\nAjanın <code>.env</code> dosyasına <code>AUTHDIFF_AGENT_KEY</code> olarak, <code>AUTHDIFF_ADMIN_ID={id}</code> ile birlikte yazın, sonra bu mesajı silin.',
+  agentkey_closed: 'AUTHDIFF_AGENT_KEY secret ayarlı değil: imzalı giriş kapalı.',
 };
 
 export const en: Record<string, string> = {
@@ -66,4 +70,8 @@ export const en: Record<string, string> = {
   btn_fp: '🚫 False positive',
   btn_public: '🌐 Public',
   no_critical: 'No high-severity findings in this run.',
+  more_critical: '… and {n} more high findings: <code>/matrix {run}</code>',
+  private_only: 'AuthDiff findings are private: use this command in your private chat with the bot.',
+  agentkey: '<b>Local agent signing key</b> (yours only)\n<code>{key}</code>\n\nPut it in the agent\'s <code>.env</code> as <code>AUTHDIFF_AGENT_KEY</code>, with <code>AUTHDIFF_ADMIN_ID={id}</code>, then delete this message.',
+  agentkey_closed: 'The AUTHDIFF_AGENT_KEY secret is not set: signed ingest is closed.',
 };

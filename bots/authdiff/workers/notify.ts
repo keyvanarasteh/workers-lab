@@ -10,7 +10,7 @@ export function runButtons(env: Env, run: RunRow, t: (k: string) => string): Btn
   ]];
   const base = env.PUBLIC_URL ?? '';
   if (/^https:\/\/[^\s]+$/.test(base) && !base.includes('REPLACE_WITH')) {
-    rows.unshift([{ text: t('btn_open'), webApp: `${base.replace(/\/+$/, '')}/?run=${encodeURIComponent(run.id)}` }]);
+    rows.unshift([{ text: t('btn_open'), webApp: `${base.replace(/\/+$/, '')}/tg/app/?run=${encodeURIComponent(run.id)}` }]);
   } else {
     rows.unshift([{ text: t('btn_open'), data: `ad:m:${run.id}` }]);
   }

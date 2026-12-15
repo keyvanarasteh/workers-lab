@@ -81,8 +81,10 @@ async function openRun(id) {
   try {
     current = await call('ad_matrix', { run: id });
     renderMatrix();
+    setStatus('Admin · connected');
   } catch (e) {
     $('run-title').textContent = e.message;
+    setStatus(e.message, false);
   }
 }
 
@@ -112,7 +114,8 @@ function renderMatrix() {
       const td = el('td', cell ? SHORT[cell.verdict] : '', cell ? `v ${CLASS[cell.verdict]}` : '');
       if (cell) {
         td.title = cell.verdict;
-        const finding = findings.find((f) => f.path_template === cell.path_template && f.role === role && f.method === cell.method);
+        // a template row can hold several objects (basket/1, basket/2): the cell shows the worst one, matched by req
+        const finding = findings.find((f) => f.req === cell.req && f.role === role && f.verdict === cell.verdict);
         if (finding) {
           td.tabIndex = 0;
           td.addEventListener('click', () => openFinding(finding));
@@ -177,7 +180,14 @@ async function upload() {
   const out = $('upload-result');
   out.textContent = 'Checking…';
   try {
-    const r = await call('ad_upload', { batch: $('batch').value });
+    let batch;
+    try {
+      batch = JSON.parse($('batch').value);
+    } catch {
+      out.textContent = 'This is not valid JSON.';
+      return;
+    }
+    const r = await call('ad_upload', { batch });
     if (r.ok) {
       out.textContent = `Accepted: run ${r.run}`;
       openRun(r.run);

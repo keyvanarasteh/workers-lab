@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { basics, createBot, handleCallbackQuery, handleMessage, useBot, type Env } from '@workers-lab/engine';
 import { fakeCallback, fakeCore, fakeMessage } from '../../../../workers-engine/tests/fixtures/telegram';
 import authdiff, { dailyDigest } from '../module';
-import { expectedSignature, ingest } from '../ingest';
+import { agentKeyFor, expectedSignature, ingest } from '../ingest';
+import { runButtons } from '../notify';
+import { matrixText } from '../format';
+import { getRun } from '../store';
 import { cleanupOld, forgetAdmin } from '../store';
 import { memoryD1 } from './d1';
 
@@ -58,7 +61,8 @@ async function signed(body: string, o: { ts?: number; nonce?: string; admin?: st
   const ts = String(o.ts ?? Math.floor(Date.now() / 1000));
   const nonce = o.nonce ?? crypto.randomUUID().replace(/-/g, '');
   const admin = o.admin ?? String(ADMIN);
-  const sig = await expectedSignature(o.key ?? KEY, ts, nonce, admin, new TextEncoder().encode(body));
+  const key = o.key ?? (await agentKeyFor(KEY, admin));
+  const sig = await expectedSignature(key, ts, nonce, admin, new TextEncoder().encode(body));
   return new Request('https://w.example/m/authdiff/ingest', {
     method: 'POST', body,
     headers: { 'x-authdiff-admin': admin, 'x-authdiff-timestamp': ts, 'x-authdiff-nonce': nonce, 'x-authdiff-signature': sig },
@@ -81,14 +85,39 @@ test('ingest: a valid signed batch is analysed, stored, audited and announced on
   assert.ok(!stored.includes('Products'), 'evidence holds numbers and booleans only, never key names or values');
 });
 
-test('ingest: wrong signature, stale timestamp, unknown admin and missing key are refused (fail closed)', async () => {
-  const { env, ctx } = setup();
-  assert.equal((await ingest(await signed(batchBody(), { key: 'wrong-key' }), env, ctx, {})).status, 401);
-  assert.equal((await ingest(await signed(batchBody(), { ts: Math.floor(Date.now() / 1000) - 3600 }), env, ctx, {})).status, 401);
-  assert.equal((await ingest(await signed(batchBody(), { admin: '999' }), env, ctx, {})).status, 401);
+test('ingest: wrong key, the master key itself, stale or future timestamp and unknown admin all look the same (fail closed)', async () => {
+  const { d1, env, ctx } = setup();
+  const now = Math.floor(Date.now() / 1000);
+  for (const req of [
+    await signed(batchBody(), { key: 'wrong-key' }),
+    await signed(batchBody(), { key: KEY }),
+    await signed(batchBody(), { ts: now - 3600 }),
+    await signed(batchBody(), { ts: now + 3600 }),
+    await signed(batchBody(), { admin: '999' }),
+  ]) {
+    const res = await ingest(req, env, ctx, {});
+    assert.equal(res.status, 401);
+    assert.equal(((await res.json()) as { title: string }).title, 'UNAUTHORIZED');
+  }
+  assert.equal(d1.rows('SELECT * FROM ad_audit').length, 0, 'unauthenticated refusals write nothing');
   const closed = setup([HOST], { AUTHDIFF_AGENT_KEY: '' });
   assert.equal((await ingest(await signed(batchBody()), closed.env, closed.ctx, {})).status, 503);
   assert.equal(sent.length, 0);
+});
+
+test('ingest: one admin\'s derived key cannot submit in another admin\'s name', async () => {
+  const { d1, env, ctx } = setup([HOST], { ADMIN_CHAT_IDS: `${ADMIN},7` });
+  const keyOf7 = await agentKeyFor(KEY, '7');
+  assert.equal((await ingest(await signed(batchBody(), { key: keyOf7, admin: String(ADMIN) }), env, ctx, {})).status, 401);
+  assert.equal((await ingest(await signed(batchBody(), { key: keyOf7, admin: '7' }), env, ctx, {})).status, 200);
+  assert.deepEqual(d1.rows('SELECT admin_id FROM ad_runs'), [{ admin_id: 7 }]);
+});
+
+test('ingest: a schema or token problem is 422 and audited', async () => {
+  const { d1, env, ctx } = setup();
+  const body = batchBody([rec({ req: 'b1', role: 'user_a', url: `http://${HOST}/api/x?token=1` })]);
+  assert.equal((await ingest(await signed(body), env, ctx, {})).status, 422);
+  assert.equal(d1.rows("SELECT * FROM ad_audit WHERE result = 'TOKEN_LIKE'").length, 1);
 });
 
 test('ingest: a replayed nonce is refused with 409', async () => {
@@ -121,13 +150,23 @@ test('ingest: one out-of-scope host refuses the whole batch', async () => {
 
 test('ingest: an oversized body is refused before it is read', async () => {
   const { env, ctx } = setup();
-  const req = new Request('https://w.example/m/authdiff/ingest', { method: 'POST', body: 'x', headers: { 'content-length': '999999' } });
+  const good = await signed(batchBody());
+  const headers = new Headers(good.headers);
+  headers.set('content-length', '999999');
+  const req = new Request('https://w.example/m/authdiff/ingest', { method: 'POST', body: 'x', headers });
   assert.equal((await ingest(req, env, ctx, {})).status, 413);
+  // a streamed body without Content-Length is cut while reading
+  const big = new ReadableStream({ start(c) { for (let i = 0; i < 70; i++) c.enqueue(new Uint8Array(4096)); c.close(); } });
+  const streamed = new Request('https://w.example/m/authdiff/ingest', { method: 'POST', body: big, headers: good.headers, duplex: 'half' } as RequestInit);
+  assert.equal((await ingest(streamed, env, ctx, {})).status, 413);
 });
 
 test('ingest: at most 10 batches per admin per hour', async () => {
   const { env, ctx } = setup();
-  for (let i = 0; i < 10; i++) assert.equal((await ingest(await signed(batchBody()), env, ctx, {})).status, 200);
+  const nonce = 'cd'.repeat(16);
+  assert.equal((await ingest(await signed(batchBody(), { nonce }), env, ctx, {})).status, 200);
+  for (let i = 0; i < 5; i++) assert.equal((await ingest(await signed(batchBody(), { nonce }), env, ctx, {})).status, 409);
+  for (let i = 0; i < 9; i++) assert.equal((await ingest(await signed(batchBody()), env, ctx, {})).status, 200, 'replays did not spend the quota');
   assert.equal((await ingest(await signed(batchBody()), env, ctx, {})).status, 429);
 });
 
@@ -187,4 +226,75 @@ test('daily digest: one message per admin with new findings, none for others', a
   const msgs = api.sent() as { text: string }[];
   assert.equal(msgs.length, 1);
   assert.match(String(msgs[0]!.text), /1 high/);
+});
+
+test('commands: findings never go to a group chat, even for an admin', async () => {
+  const { env, ctx } = setup();
+  await ingest(await signed(batchBody()), env, ctx, {});
+  const { core, api, bot } = botCore(env);
+  const group = { chat: { id: -100, type: 'group' as const } };
+  await handleMessage(bot.registry, fakeMessage('/runs', group), core);
+  await handleMessage(bot.registry, fakeMessage('/logs', group), core);
+  const texts = api.sent().map((m) => String(m.text));
+  assert.ok(texts.length >= 2);
+  assert.ok(texts.every((t) => /private/i.test(t)), texts.join(' | '));
+  assert.ok(!texts.some((t) => /BOLA|run /.test(t)));
+});
+
+test('cross-admin: another admin cannot read, triage or delete my run', async () => {
+  const { d1, env, ctx } = setup([HOST], { ADMIN_CHAT_IDS: `${ADMIN},7` });
+  await ingest(await signed(batchBody()), env, ctx, {});
+  const run = d1.rows<{ id: string }>('SELECT id FROM ad_runs')[0]!.id;
+  const finding = d1.rows<{ id: number }>('SELECT id FROM ad_findings')[0]!.id;
+  const other = { from: { id: 7, is_bot: false, first_name: 'Eve' }, chat: { id: 7, type: 'private' as const } };
+  const { core, api, bot } = botCore(env);
+  await handleMessage(bot.registry, fakeMessage(`/matrix ${run}`, other), core);
+  await handleMessage(bot.registry, fakeMessage(`/finding ${finding}`, other), core);
+  await handleCallbackQuery(bot.registry, fakeCallback(`ad:t:${finding}:f`, { from: other.from, message: fakeMessage('x', other) }), core);
+  await handleCallbackQuery(bot.registry, fakeCallback(`ad:dy:${run}`, { from: other.from, message: fakeMessage('x', other) }), core);
+  assert.ok(!api.sent().some((m) => /BOLA_CONFIRMED/.test(String(m.text))));
+  assert.equal(d1.rows<{ triage: string }>('SELECT triage FROM ad_findings')[0]!.triage, 'new');
+  assert.equal(d1.rows('SELECT * FROM ad_runs').length, 1);
+
+  const matrix = bot.endpoints.get('ad_matrix')!;
+  const epCtx = (id: number) => ({ ...core, user: { id, is_bot: false, first_name: 'x' }, via: 'miniapp', email: null }) as never;
+  await assert.rejects(matrix({ run }, epCtx(7)), /Run not found/);
+  await assert.rejects(matrix({ run }, epCtx(1234)), /Admins only/);
+  const mine = (await matrix({ run }, epCtx(ADMIN))) as { cells: unknown[]; findings: { req: string }[] };
+  assert.equal(mine.findings[0]!.req, 'b1');
+});
+
+test('callbacks: a crafted triage code like toString is ignored', async () => {
+  const { d1, env, ctx } = setup();
+  await ingest(await signed(batchBody()), env, ctx, {});
+  const finding = d1.rows<{ id: number }>('SELECT id FROM ad_findings')[0]!.id;
+  const { core, bot } = botCore(env);
+  await handleCallbackQuery(bot.registry, fakeCallback(`ad:t:${finding}:toString`), core);
+  assert.equal(d1.rows<{ triage: string }>('SELECT triage FROM ad_findings')[0]!.triage, 'new');
+});
+
+test('Mini App: the button opens /tg/app/ and labels are escaped in Telegram text', async () => {
+  const { d1, env, ctx } = setup([HOST], { PUBLIC_URL: 'https://authdiff.example.workers.dev' });
+  const body = JSON.stringify({ ...JSON.parse(batchBody()), label: '<script>alert(1)</script>' });
+  await ingest(await signed(body), env, ctx, {});
+  const run = (await getRun(env.DB, ADMIN, d1.rows<{ id: string }>('SELECT id FROM ad_runs')[0]!.id))!;
+  const rows = runButtons(env, run, (k) => k);
+  assert.equal(rows[0]![0]!.webApp, `https://authdiff.example.workers.dev/tg/app/?run=${run.id}`);
+  const text = matrixText(run);
+  assert.ok(!text.includes('<script>'));
+  assert.ok(text.includes('&lt;script&gt;'));
+});
+
+test('Mini App upload: empty is 400, a parsed object is accepted, scope still applies', async () => {
+  const { env } = setup();
+  const { core, bot } = botCore(env);
+  const upload = bot.endpoints.get('ad_upload')!;
+  const epCtx = { ...core, user: { id: ADMIN, is_bot: false, first_name: 'x' }, via: 'miniapp', email: null } as never;
+  await assert.rejects(upload({}, epCtx), /Paste a batch/);
+  const ok = (await upload({ batch: JSON.parse(batchBody()) }, epCtx)) as { ok: boolean };
+  assert.equal(ok.ok, true);
+  const empty = setup([]);
+  const c2 = botCore(empty.env);
+  const refused = (await c2.bot.endpoints.get('ad_upload')!({ batch: JSON.parse(batchBody()) }, { ...c2.core, user: { id: ADMIN, is_bot: false, first_name: 'x' }, via: 'miniapp', email: null } as never)) as { code: string };
+  assert.equal(refused.code, 'SCOPE_EMPTY');
 });

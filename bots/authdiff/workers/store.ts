@@ -23,6 +23,7 @@ export interface FindingRow {
   id: number;
   run_id: string;
   admin_id: number;
+  req: string;
   verdict: string;
   severity: string;
   owasp: string;
@@ -87,9 +88,9 @@ export async function saveRun(
     ),
     ...result.findings.map((f) =>
       db.prepare(
-        'INSERT INTO ad_findings (run_id, admin_id, verdict, severity, owasp, method, path_template, role, owner_role, evidence_json, created_at) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).bind(id, adminId, f.verdict, f.severity, f.owasp, f.method, f.path_template, f.role, f.owner_role, JSON.stringify(f.evidence), now),
+        'INSERT INTO ad_findings (run_id, admin_id, req, verdict, severity, owasp, method, path_template, role, owner_role, evidence_json, created_at) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).bind(id, adminId, f.req, f.verdict, f.severity, f.owasp, f.method, f.path_template, f.role, f.owner_role, JSON.stringify(f.evidence), now),
     ),
   ];
   await db.batch(stmts);
