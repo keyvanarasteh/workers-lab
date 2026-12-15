@@ -64,6 +64,7 @@ flowchart LR
 | `/forget` | Everyone | Deletes all `skillwall_inspections` rows belonging to the caller. |
 | `View Findings` (`sw:f:<id>`) | Caller or Owner | Shows full finding codes and line/location details; refused for other users. |
 | `POST /m/skillwall/inspect` | Bearer Key | Pre-install HTTP gate on Workers returning `200` (`ALLOW`/`WARN`), `403` (`BLOCK`), `400`/`413` (invalid/oversized), `401` (bad key), or `429` (rate limit). |
+| `GET /m/skillwall/admin` | Cloudflare Access (e-mail policy) | Read-only admin page: 24 h `ALLOW`/`WARN`/`BLOCK` counts, the 20 latest metadata-only inspections, and the active policy. Closed (`404`) until `ACCESS_TEAM_DOMAIN` and `ACCESS_ADMIN_AUD` are set. |
 | Mini App | Telegram `initData` | Live inspector with `.md`/`.txt`/`.json` file picker and 4 one-click demo scenarios (*Clean Skill `ALLOW`*, *Unlisted Host `WARN`*, *Invisible Unicode `BLOCK`*, *`.env + curl \| sh` `BLOCK`*). |
 
 **API Key Storage:** On the Workers HTTP gate (`POST /m/skillwall/inspect`), client Bearer keys live **only** in the `SKILLWALL_API_KEYS` Worker secret (comma-separated) and are compared via SHA-256 constant-time hashing (`sha256Hex` + `safeEqual`). API keys are **never** stored in D1 or shown in chat.
@@ -156,6 +157,7 @@ Raw `SKILL.md` and MCP file contents are discarded immediately after scanning an
 - **Verified webhooks & fail closed:** Webhook secret checks and update de-duplication come from `@workers-lab/engine` and `workers-engine-tgcloud`. Empty, malformed, unsupported, or oversized (`> 64 KB`) payloads fail closed with `400` / `413`.
 - **Pure passive static analysis (zero SSRF / zero RCE):** `scanner.js` never executes commands and never calls `fetch()` on extracted URLs.
 - **Identity, not location:** Owner commands and callbacks are guarded by `ownerOnly` (`ADMIN_CHAT_IDS` on Workers) and `requireAdmin` / `isAdmin` (`kv` populated by `tasks/setup.js` on `tgcloud`). `View Findings` rejects third-party users. Mini App endpoints require Telegram-signed `initData` (`resolveCaller` on Workers, `ctx.initData.user` on `tgcloud`).
+- **Zero Trust admin page (Cloudflare Access):** `GET /m/skillwall/admin` sits behind its own Access application with an e-mail policy. The Worker does not trust the network path: it verifies the signed `Cf-Access-Jwt-Assertion` JWT itself (`verifyAccess`: RS256 signature against the team's `/cdn-cgi/access/certs`, issuer, audience = `ACCESS_ADMIN_AUD`, expiry). It never falls back to `ACCESS_AUD` (the engine's PIN sign-in application, open to any e-mail). Optional `ACCESS_ADMIN_EMAILS` re-checks the proven e-mail (defense in depth). The page is read-only, `no-store`, and served with `default-src 'none'` CSP (no scripts at all).
 - **Prompt-injection-safe Workers AI:** Workers AI never makes allow/block decisions and never sees the scanned file. For `WARN` / `BLOCK` on Workers, only mapped human-readable finding meanings wrapped inside `<input>...</input>` are passed across a 3-model fallback chain (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` → `@cf/google/gemma-4-26b-a4b-it` → `@cf/meta/llama-3.1-8b-instruct-fp8`), with output HTML-escaped and graceful fallback to `null` if unavailable. `tgcloud` has no Workers AI and no secrets.
 - **Strict Mini App CSP & escaping:** Both Mini Apps use external scripts/styles with zero inline `<script>`/`<style>` and zero `innerHTML` (DOM built with `textContent`). All Telegram HTML messages escape untrusted names and decoded hidden text via `escapeHtml`.
 - **Secret & repo hygiene:** Committed `wrangler.jsonc` keeps `REPLACE_WITH_...` placeholders; `.dev.vars` and `.local-setup/` are git-ignored; `npm run scan-secrets` enforces zero tokens or student numbers.
@@ -180,6 +182,8 @@ npx wrangler deploy
 cd ../../..
 npm run setup -- https://<your-worker>.workers.dev bots/skillwall/workers/.dev.vars
 ```
+
+**Admin page with Cloudflare Access (optional):** in the Cloudflare dashboard, open **Zero Trust → Access → Applications → Add an application → Self-hosted**, set the domain to `<your-worker>.workers.dev` with path `m/skillwall/admin`, and add an **Allow** policy with the **Emails** selector (your address; login method: One-time PIN). Copy the application's **AUD tag**, then set `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_ADMIN_AUD`, and optionally `ACCESS_ADMIN_EMAILS` in your local (git-ignored) wrangler config and deploy. Without them the page answers `404`.
 
 Test the HTTP pre-install gate (`POST /m/skillwall/inspect`):
 

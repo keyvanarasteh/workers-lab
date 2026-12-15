@@ -42,6 +42,10 @@
     "ADMIN_CHAT_IDS": "",
     "MENU_BUTTON_TEXT": "SkillWall",
     "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "",
+    // Cloudflare Access application on /m/skillwall/admin (its AUD tag); empty = admin page closed
+    "ACCESS_ADMIN_AUD": "",
+    // optional extra check: comma-separated e-mails allowed on the admin page
+    "ACCESS_ADMIN_EMAILS": ""
   }
 }

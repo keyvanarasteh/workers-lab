@@ -1,7 +1,7 @@
 import {
   BotApi, btn, defineEndpoint, defineModule, escapeHtml, guarded, HttpError, isGlobalAdmin, json, list, log,
-  nowSec, ownerOnly, problem, rateLimit, readJson, safeEqual, sha256Hex, UserError,
-  type AppContext, type BotContext, type Env, type EndpointContext,
+  nowSec, ownerOnly, problem, rateLimit, readJson, safeEqual, sha256Hex, UserError, verifyAccess,
+  type AccessIdentity, type AppContext, type BotContext, type Env, type EndpointContext,
 } from '@workers-lab/engine';
 import {
   DEFAULT_POLICY, inspect, MAX_BYTES, normalizePolicy,
@@ -9,8 +9,12 @@ import {
 } from '../tgcloud/tgcloud/lib/scanner.js';
 import { en, tr } from './locales';
 
-/** Extra bindings of this bot: the comma-separated API keys are a Worker secret, never stored in D1 or chat. */
-export type SkillWallEnv = Env & { SKILLWALL_API_KEYS?: string };
+/**
+ * Extra bindings of this bot: the comma-separated API keys are a Worker secret, never stored in D1 or chat.
+ * ACCESS_ADMIN_AUD is the Cloudflare Access application on /m/skillwall/admin (not ACCESS_AUD, the engine's
+ * PIN sign-in application that lets anyone with an e-mail in); ACCESS_ADMIN_EMAILS optionally narrows it further.
+ */
+export type SkillWallEnv = Env & { SKILLWALL_API_KEYS?: string; ACCESS_ADMIN_AUD?: string; ACCESS_ADMIN_EMAILS?: string };
 
 type Inspected = Extract<InspectResult, { ok: true }>;
 type Source = 'telegram' | 'api' | 'miniapp';
@@ -326,6 +330,98 @@ export async function handleApi(req: Request, env: SkillWallEnv, ctx: ExecutionC
 }
 
 // ---------------------------------------------------------------------------
+// Admin page: GET /m/skillwall/admin, behind a Cloudflare Access application with an e-mail policy.
+// Access signs a JWT for every request it lets through; we verify it ourselves (signature, issuer, audience,
+// time), so a request that reaches the worker without passing Access is refused. Not configured = closed.
+
+type VerifyAccess = (req: Request, cfg: { teamDomain: string; aud: string }) => Promise<AccessIdentity>;
+
+export async function requireAdminAccess(req: Request, env: SkillWallEnv, verify: VerifyAccess = verifyAccess): Promise<string> {
+  // no fallback to ACCESS_AUD: that application is the PIN sign-in, open to any e-mail
+  if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_ADMIN_AUD) throw new HttpError(404, 'Not found');
+  const id = await verify(req, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_ADMIN_AUD });
+  const email = id.email?.toLowerCase();
+  if (!email) throw new HttpError(401, 'Identity required');
+  const allowed = list(env.ACCESS_ADMIN_EMAILS ?? '').map((e) => e.toLowerCase());
+  if (allowed.length && !allowed.includes(email)) throw new HttpError(403, 'Forbidden');
+  return email;
+}
+
+const ADMIN_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-store',
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+};
+
+interface AdminRow { id: number; source: string; name: string; decision: string; risk: number; findings: string; created_at: number }
+
+function findingCodes(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as { code?: unknown }[];
+    return [...new Set(parsed.map((f) => String(f?.code ?? '')).filter(Boolean))];
+  } catch {
+    return [];
+  }
+}
+
+export function renderAdminHtml(
+  email: string,
+  counts: Record<'ALLOW' | 'WARN' | 'BLOCK', number>,
+  rows: AdminRow[],
+  policy: Policy,
+): string {
+  const e = escapeHtml;
+  const when = (s: number) => new Date(s * 1000).toISOString().replace('T', ' ').slice(0, 16);
+  const body = rows
+    .map(
+      (r) =>
+        `<tr><td>#${r.id}</td><td>${when(r.created_at)}</td><td>${e(r.source)}</td><td>${e(r.name)}</td>` +
+        `<td><span class="b ${e(r.decision)}">${e(r.decision)}</span></td><td>${Number(r.risk) || 0}</td>` +
+        `<td>${findingCodes(r.findings).map((c) => `<code>${e(c)}</code>`).join(' ')}</td></tr>`,
+    )
+    .join('');
+  const toggles = (Object.values(TOGGLES) as (keyof Policy)[])
+    .map((k) => `<li>${e(k)}: <b>${policy[k] ? 'on' : 'off'}</b></li>`)
+    .join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillWall admin</title><style>
+body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#0f172a}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid #e2e8f0;font-size:.9rem}
+.b{padding:.1rem .45rem;border-radius:99px;font-weight:700;font-size:.75rem}.ALLOW{background:#dcfce7}.WARN{background:#fef9c3}.BLOCK{background:#fee2e2}
+.meta{color:#475569}.cards{display:flex;gap:1rem;margin:1rem 0}.cards div{padding:.6rem 1rem;border:1px solid #e2e8f0;border-radius:8px}
+</style></head><body>
+<h1>SkillWall admin</h1>
+<p class="meta">Signed in through Cloudflare Access as <b>${e(email)}</b>. Read-only; file contents are never stored.</p>
+<h2>Last 24 hours</h2>
+<div class="cards"><div>ALLOW <b>${counts.ALLOW}</b></div><div>WARN <b>${counts.WARN}</b></div><div>BLOCK <b>${counts.BLOCK}</b></div></div>
+<h2>Recent inspections</h2>
+<table><thead><tr><th>ID</th><th>UTC</th><th>Source</th><th>Name</th><th>Decision</th><th>Risk</th><th>Findings</th></tr></thead>
+<tbody>${body || '<tr><td colspan="7">No inspections yet.</td></tr>'}</tbody></table>
+<h2>Policy</h2>
+<ul>${toggles}<li>warnScore: <b>${policy.warnScore}</b>, blockScore: <b>${policy.blockScore}</b></li></ul>
+<p>Allowed hosts: ${policy.egressDomains.map((h) => `<code>${e(h)}</code>`).join(', ')}</p>
+</body></html>`;
+}
+
+export async function handleAdmin(req: Request, env: SkillWallEnv, verify?: VerifyAccess): Promise<Response> {
+  const email = await requireAdminAccess(req, env, verify);
+  const since = nowSec() - 86_400;
+  const [{ results: byDecision }, { results: rows }, policy] = await Promise.all([
+    env.DB.prepare('SELECT decision, COUNT(*) AS n FROM skillwall_inspections WHERE created_at >= ? GROUP BY decision')
+      .bind(since)
+      .all<{ decision: string; n: number }>(),
+    env.DB.prepare('SELECT id, source, name, decision, risk, findings, created_at FROM skillwall_inspections ORDER BY id DESC LIMIT 20')
+      .all<AdminRow>(),
+    loadPolicy(env.DB),
+  ]);
+  const count = (d: string) => byDecision.find((r) => r.decision === d)?.n ?? 0;
+  const html = renderAdminHtml(email, { ALLOW: count('ALLOW'), WARN: count('WARN'), BLOCK: count('BLOCK') }, rows, policy);
+  return new Response(html, { headers: ADMIN_HEADERS });
+}
+
+// ---------------------------------------------------------------------------
 // Mini App endpoint: POST /tg/api/inspect (the engine verifies the Telegram init data first)
 
 const inspectEndpoint = defineEndpoint('inspect', async (input: Record<string, unknown>, c: EndpointContext) => {
@@ -441,7 +537,10 @@ export default defineModule({
 
     r.onCommand('logs', guarded(ownerOnly(), showLogs));
   },
-  routes: [{ method: 'POST', path: '/inspect', handler: (req, env, ctx) => handleApi(req, env as SkillWallEnv, ctx) }],
+  routes: [
+    { method: 'POST', path: '/inspect', handler: (req, env, ctx) => handleApi(req, env as SkillWallEnv, ctx) },
+    { method: 'GET', path: '/admin', handler: (req, env) => handleAdmin(req, env as SkillWallEnv) },
+  ],
   endpoints: { inspect: inspectEndpoint },
   schedules: { '0 6 * * *': dailySummary },
   privacy: {
