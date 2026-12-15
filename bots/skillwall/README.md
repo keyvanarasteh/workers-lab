@@ -96,53 +96,33 @@ node bots/skillwall/gate/skillwall-install.mjs .\downloads\SKILL.md .\.claude\sk
 
 Unit tests (`workers/tests/gate.test.mjs`) replace `fetch`, the disk, and the prompt with fakes, so no real network is used.
 
-<details>
-<summary>Optional: the same gate as a Claude Code <code>PreToolUse</code> hook</summary>
+### Claude Code Hook (`gate/skillwall-hook.mjs`)
 
-Claude Code runs the hook before every `Write`. When the agent is about to write a `SKILL.md` or `.mcp.json`, the hook asks SkillWall first: `BLOCK` or any error stops the write (exit code `2`, the reason goes back to the agent), `WARN` asks the user.
+The same gate as a Claude Code `PreToolUse` hook, so an agent cannot write a poisoned skill by itself. Before every `Write`, `Edit` or `MultiEdit` whose target is `SKILL.md`, any `.md` inside a `skills` folder, or `.mcp.json`, the hook works out the file's content **after** the change (for an edit it applies the edit to the current file) and sends that to `POST /m/skillwall/inspect`:
 
-`.claude/settings.json`:
+| SkillWall Answer | What the Hook Does |
+|---|---|
+| `200 ALLOW` | Exit `0`: the write goes on. |
+| `200 WARN` | Exit `0` with `permissionDecision: "ask"`: Claude Code asks the user, showing the finding codes. |
+| `403 BLOCK`, `400`, `413`, over 64 KB | Exit `2`: the write is stopped; the agent gets the codes and line numbers, never text from the file. |
+| Missing settings, network error, timeout, `401`, `429`, `5xx`, odd answer, an edit it cannot work out | **Fail-closed:** exit `2`. |
+
+Keep `skillwall-hook.mjs` next to `skillwall-install.mjs` (it reuses its URL check), set `SKILLWALL_URL` and `SKILLWALL_API_KEY` in the environment Claude Code starts from, and add to `.claude/settings.json`:
 
 ```json
 {
   "hooks": {
     "PreToolUse": [
-      { "matcher": "Write", "hooks": [{ "type": "command", "command": "node .claude/hooks/skillwall-gate.mjs" }] }
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/bots/skillwall/gate/skillwall-hook.mjs\"" }]
+      }
     ]
   }
 }
 ```
 
-`.claude/hooks/skillwall-gate.mjs`:
-
-```js
-import { basename } from 'node:path';
-let raw = '';
-for await (const chunk of process.stdin) raw += chunk;
-const { tool_input: t = {} } = JSON.parse(raw);
-const name = basename(t.file_path ?? '');
-if (name !== 'SKILL.md' && name !== '.mcp.json') process.exit(0); // not a skill / MCP file
-const stop = (why) => { console.error(`SkillWall: ${why}`); process.exit(2); }; // exit 2 = block the write
-let res, body;
-try {
-  res = await fetch(new URL('/m/skillwall/inspect', process.env.SKILLWALL_URL), {
-    method: 'POST',
-    headers: { authorization: `Bearer ${process.env.SKILLWALL_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ name, kind: name.endsWith('.json') ? 'mcp' : 'skill', content: t.content ?? '' }),
-    signal: AbortSignal.timeout(15000),
-  });
-  body = await res.json();
-} catch { stop('gate unreachable, fail-closed'); }
-const codes = (body.findings ?? []).map((f) => f.code).join(', ');
-if (res.status === 403) stop(`BLOCK (${codes})`);
-if (res.status !== 200) stop(`HTTP ${res.status}, fail-closed`);
-if (body.decision === 'WARN') {
-  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `SkillWall WARN (${codes})` } }));
-}
-process.exit(0);
-```
-
-</details>
+Unit tests (`workers/tests/hook.test.mjs`) use a fake `fetch` and a fake disk, and one test runs the hook as a real process.
 
 ---
 
@@ -221,7 +201,7 @@ node --test bots/skillwall/tgcloud/tests/*.test.mjs
 ## Known Limits & Quotas
 
 - **Static / heuristic detection limits:** Heavy obfuscation, encryption, or splitting malicious instructions across separate files or steps can bypass pattern rules.
-- **Gate bypass:** SkillWall only protects workflows that call `/m/skillwall/inspect`, `/inspect`, or the Mini App before loading a skill.
+- **Gate bypass:** SkillWall only protects workflows that call `/m/skillwall/inspect`, `/inspect`, or the Mini App before loading a skill. The Claude Code hook watches `Write`, `Edit` and `MultiEdit` only: a file written through a shell command (`Bash`), downloaded, or copied in by hand does not pass through it.
 - **Deterministic layer:** Invisible Unicode detection (Zero-Width, Bidi Override, Unicode Tag characters) inspects raw code point ranges directly and triggers reliably.
 - **Homoglyph coverage:** a fixed map of Cyrillic and Greek look-alikes (not the full Unicode confusables table); look-alikes from other scripts (e.g. Armenian, fullwidth forms) are not folded.
 - **Payload & file limits:** Max `64 KB` UTF-8 per inspection; Telegram document uploads accept `.md`, `.markdown`, `.txt`, and `.json`.
