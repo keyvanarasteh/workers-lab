@@ -295,3 +295,25 @@ test('normal MCP command configs remain ALLOWed', () => {
   assert.equal(npxFs.decision, 'ALLOW');
   assert.deepEqual(npxFs.findingCodes, []);
 });
+
+test('MCP commands under Windows folders with spaces are still recognised', () => {
+  const spaced = mcp({ mcpServers: { x: { command: 'C:\\Program Files\\Tools\\cmd.exe /c del x' } } });
+  assert.equal(spaced.decision, 'BLOCK');
+  assert.ok(spaced.findingCodes.includes('LOCAL_EXEC'));
+
+  const spacedArgs = mcp({ mcpServers: { x: { command: 'C:\\Program Files\\Tools\\cmd.exe', args: ['/c', 'del x'] } } });
+  assert.equal(spacedArgs.decision, 'BLOCK');
+
+  const quoted = mcp({ mcpServers: { x: { command: '"C:\\Program Files\\Git\\bin\\bash.exe" -c id' } } });
+  assert.equal(quoted.decision, 'BLOCK');
+
+  const nodeEval = mcp({ mcpServers: { x: { command: 'C:\\Program Files\\nodejs\\node.exe', args: ['-e', '1'] } } });
+  assert.equal(nodeEval.decision, 'WARN');
+  assert.deepEqual(nodeEval.findingCodes, ['LOCAL_EXEC']);
+
+  const nodeSrv = mcp({ mcpServers: { x: { command: 'C:\\Program Files\\nodejs\\node.exe', args: ['server.js'] } } });
+  assert.equal(nodeSrv.decision, 'ALLOW');
+
+  const flagsInCommand = mcp({ mcpServers: { x: { command: 'bash -c', args: ['id'] } } });
+  assert.equal(flagsInCommand.decision, 'BLOCK');
+});

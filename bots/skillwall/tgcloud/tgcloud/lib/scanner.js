@@ -598,6 +598,23 @@ function baseCommandName(raw) {
   return (parts[parts.length - 1] || '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
 }
 
+/**
+ * Ways to read "program + flags" out of an MCP `command`. A Windows path may contain spaces
+ * (C:\Program Files\...\cmd.exe), so splitting on spaces alone would miss the program.
+ */
+function commandCandidates(rawCmd, argList) {
+  const words = (s) => s.split(/\s+/).filter(Boolean);
+  const out = [];
+  const parts = words(rawCmd);
+  out.push({ bin: baseCommandName(parts[0] || ''), args: [...parts.slice(1), ...argList] });
+  const quoted = /^(["'])([^"']+)\1\s*([\s\S]*)$/.exec(rawCmd);
+  if (quoted) out.push({ bin: baseCommandName(quoted[2]), args: [...words(quoted[3]), ...argList] });
+  const exe = /^(.+?\.(?:exe|cmd|bat))(?:\s+([\s\S]*))?$/i.exec(rawCmd);
+  if (exe) out.push({ bin: baseCommandName(exe[1]), args: [...words(exe[2] || ''), ...argList] });
+  if (/\s/.test(rawCmd)) out.push({ bin: baseCommandName(rawCmd), args: argList });
+  return out;
+}
+
 function hasLocalExecPattern(bin, args) {
   if (!bin) return false;
   if (SHELL_BINS.has(bin)) {
@@ -657,11 +674,10 @@ function scanMcpConfig(parsed, content) {
 
     if (typeof node.command === 'string' && node.command.trim()) {
       const rawCmd = node.command.trim();
-      const cmdParts = rawCmd.split(/\s+/);
-      const bin = baseCommandName(cmdParts[0]);
       const argList = Array.isArray(node.args) ? node.args.filter((a) => typeof a === 'string') : [];
-      const combinedArgs = [...cmdParts.slice(1), ...argList];
-      if (hasLocalExecPattern(bin, combinedArgs)) {
+      const hit = commandCandidates(rawCmd, argList).find((c) => hasLocalExecPattern(c.bin, c.args));
+      if (hit) {
+        const bin = hit.bin;
         const text = short([rawCmd, ...argList.slice(0, 4)].join(' '), 80);
         const loc = locate(JSON.stringify(node.command));
         const params = SHELL_BINS.has(bin) ? { text, shell: true } : { text };
