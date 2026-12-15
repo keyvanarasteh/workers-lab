@@ -186,7 +186,7 @@ cd ../../..
 npm run setup -- https://<your-worker>.workers.dev bots/skillwall/workers/.dev.vars
 ```
 
-**Admin page with Cloudflare Access (optional):** in the Cloudflare dashboard, open **Zero Trust → Access → Applications → Add an application → Self-hosted**, set the domain to `<your-worker>.workers.dev` with path `m/skillwall/admin`, and add an **Allow** policy with the **Emails** selector (your address; login method: One-time PIN). Copy the application's **AUD tag**, then set `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_ADMIN_AUD`, and optionally `ACCESS_ADMIN_EMAILS` in your local (git-ignored) wrangler config and deploy. Without them the page answers `404`.
+**Admin page with Cloudflare Access (optional):** in the Cloudflare dashboard, open **Workers & Pages → your worker → Settings → Domains & Routes**, and on the `workers.dev` row choose **Enable Cloudflare Access**. Then, under **Zero Trust → Access → Applications**, edit that application: narrow its hostname to the path `m/skillwall/admin` (otherwise Access would also stand in front of the Telegram webhook and the HTTP gate), and give it an **Allow** policy with the **Emails** selector (your address; login method: One-time PIN). Check afterwards that the bot still answers in Telegram. Copy the application's **AUD tag**, then set `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_ADMIN_AUD`, and optionally `ACCESS_ADMIN_EMAILS` in your local (git-ignored) wrangler config and deploy. Without them the page answers `404`.
 
 Test the HTTP pre-install gate (`POST /m/skillwall/inspect`):
 
