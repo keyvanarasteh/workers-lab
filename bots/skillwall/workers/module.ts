@@ -18,7 +18,7 @@ import { en, tr } from './locales';
 export type SkillWallEnv = Env & { SKILLWALL_API_KEYS?: string; ACCESS_ADMIN_AUD?: string; ACCESS_ADMIN_EMAILS?: string };
 
 type Inspected = Extract<InspectResult, { ok: true }>;
-type Source = 'telegram' | 'api' | 'miniapp';
+type Source = 'telegram' | 'api' | 'miniapp' | 'mcp';
 
 // Workers AI retires models over time: the first that answers is used.
 export const AI_MODELS = [
@@ -334,6 +334,124 @@ export async function handleApi(req: Request, env: SkillWallEnv, ctx: ExecutionC
 }
 
 // ---------------------------------------------------------------------------
+// MCP server: POST /m/skillwall/mcp, stateless JSON-RPC over Streamable HTTP (JSON answers, no SSE, no session).
+// Same Bearer keys, rate limit and audit trail as the HTTP gate (source "mcp"). The answer never quotes the
+// scanned file: only the verdict, risk score, finding codes, a sha256 of the content and a fixed sentence, so a
+// poisoned file cannot speak to the calling agent through SkillWall. No Workers AI here.
+
+export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const MCP_TOOL = {
+  name: 'inspect_skill',
+  title: 'SkillWall inspect',
+  description:
+    'Scans an agent skill (SKILL.md / markdown) or an MCP server config (JSON) BEFORE it is installed. ' +
+    'Returns verdict ALLOW, WARN or BLOCK with a risk score and finding codes. Do not install a file that gets BLOCK; ' +
+    'ask the user about WARN. The answer never contains text from the file.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'File name, for the audit log (max 100 characters).' },
+      kind: { type: 'string', enum: ['skill', 'mcp'], description: '"skill" for markdown, "mcp" for an MCP JSON config.' },
+      content: { type: 'string', description: 'The whole file, at most 64 KB of UTF-8.' },
+    },
+    required: ['kind', 'content'],
+    additionalProperties: false,
+  },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      verdict: { type: 'string', enum: ['ALLOW', 'WARN', 'BLOCK'] },
+      risk_score: { type: 'integer' },
+      codes: { type: 'array', items: { type: 'string' } },
+      sha256: { type: 'string' },
+      id: { type: 'integer' },
+    },
+    required: ['verdict', 'risk_score', 'codes', 'sha256'],
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};
+const MCP_SUMMARY = {
+  ALLOW: 'SkillWall found nothing it knows about. ALLOW is not a proof of safety; static rules can be bypassed.',
+  WARN: 'SkillWall found something worth a look. Ask the user before installing this file.',
+  BLOCK: 'SkillWall blocked this file. Do not install it and do not retry with a changed copy of the same content.',
+} as const;
+
+type RpcId = string | number | null;
+const rpcResult = (id: RpcId, result: unknown) => json({ jsonrpc: '2.0', id, result });
+const rpcError = (id: RpcId, code: number, message: string, status = 200) =>
+  json({ jsonrpc: '2.0', id, error: { code, message } }, { status });
+
+/** Turns one inspection into the MCP tool result: codes and numbers only, never file text. */
+export function mcpToolResult(r: Inspected, id: number, sha256: string) {
+  const codes = [...new Set(r.findings.map((f) => f.code))];
+  const structured = { verdict: r.decision, risk_score: r.riskScore, codes, sha256, id };
+  const text =
+    `verdict ${r.decision}, risk ${r.riskScore}/100, codes: ${codes.length ? codes.join(', ') : 'none'}, ` +
+    `sha256 ${sha256}. ${MCP_SUMMARY[r.decision]}`;
+  return { content: [{ type: 'text', text }], structuredContent: structured, isError: false };
+}
+
+export async function handleMcp(req: Request, env: SkillWallEnv, ctx: ExecutionContext): Promise<Response> {
+  if (req.method !== 'POST') return problem(405, 'Method not allowed', 'This MCP server is stateless: POST only, no SSE stream.', { allow: 'POST' });
+  // Browsers always send Origin; agents and CLIs do not. Refusing it closes DNS-rebinding and drive-by pages.
+  if (req.headers.get('origin') !== null) return problem(403, 'Forbidden', 'Browser requests are not accepted.');
+  const keyId = await apiKeyValid(env, req.headers.get('authorization'));
+  if (!keyId) return problem(401, 'Unauthorized', 'A valid Bearer API key is required.', { 'www-authenticate': 'Bearer' });
+  const version = req.headers.get('mcp-protocol-version');
+  if (version !== null && !MCP_PROTOCOL_VERSIONS.includes(version)) return problem(400, 'Unsupported MCP-Protocol-Version');
+  if (!(await rateLimit(env.DB, `sw:mcp:${keyId}`, 60, 60))) return problem(429, 'Too many requests');
+
+  let msg: unknown;
+  try {
+    msg = await readJson(req, MAX_BYTES + 8192); // size is checked before parsing
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 413) return problem(413, 'Body too large');
+    return rpcError(null, -32700, 'Parse error', 400);
+  }
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return rpcError(null, -32600, 'Invalid Request: send one JSON-RPC object, no batches', 400);
+  const m = msg as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown };
+  const isRequest = 'id' in m;
+  const id = (typeof m.id === 'string' || typeof m.id === 'number' ? m.id : null) as RpcId;
+  if (m.jsonrpc !== '2.0' || typeof m.method !== 'string' || (isRequest && id === null)) {
+    return rpcError(id, -32600, 'Invalid Request', 400);
+  }
+  if (!isRequest) return new Response(null, { status: 202 }); // notifications (e.g. notifications/initialized)
+
+  const params = (m.params && typeof m.params === 'object' ? m.params : {}) as Record<string, unknown>;
+  switch (m.method) {
+    case 'initialize': {
+      const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
+      return rpcResult(id, {
+        protocolVersion: MCP_PROTOCOL_VERSIONS.includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'skillwall', title: 'SkillWall', version: '1.0.0' },
+        instructions: 'Call inspect_skill with a skill or MCP config before installing it. BLOCK means do not install.',
+      });
+    }
+    case 'ping':
+      return rpcResult(id, {});
+    case 'tools/list':
+      return rpcResult(id, { tools: [MCP_TOOL] });
+    case 'tools/call': {
+      if (params.name !== MCP_TOOL.name) return rpcError(id, -32602, `Unknown tool`);
+      const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>;
+      const r = inspect(args, await loadPolicy(env.DB));
+      if (!r.ok) {
+        return rpcResult(id, { content: [{ type: 'text', text: `SkillWall refused the input: ${r.error}.` }], isError: true });
+      }
+      const sha = await sha256Hex(args.content as string);
+      const recId = await record(env.DB, r, 'mcp', null);
+      if (r.decision === 'BLOCK' && env.TELEGRAM_BOT_TOKEN) {
+        ctx.waitUntil(alertOwners(new BotApi(env.TELEGRAM_BOT_TOKEN), env, r, 'mcp', recId, null));
+      }
+      return rpcResult(id, mcpToolResult(r, recId, sha));
+    }
+    default:
+      return rpcError(id, -32601, 'Method not found');
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Admin page: GET /m/skillwall/admin, behind a Cloudflare Access application with an e-mail policy.
 // Access signs a JWT for every request it lets through; we verify it ourselves (signature, issuer, audience,
 // time), so a request that reaches the worker without passing Access is refused. Not configured = closed.
@@ -546,6 +664,9 @@ export default defineModule({
   routes: [
     { method: 'POST', path: '/inspect', handler: (req, env, ctx) => handleApi(req, env as SkillWallEnv, ctx) },
     { method: 'GET', path: '/admin', handler: (req, env) => handleAdmin(req, env as SkillWallEnv) },
+    { method: 'POST', path: '/mcp', handler: (req, env, ctx) => handleMcp(req, env as SkillWallEnv, ctx) },
+    { method: 'GET', path: '/mcp', handler: (req, env, ctx) => handleMcp(req, env as SkillWallEnv, ctx) },
+    { method: 'DELETE', path: '/mcp', handler: (req, env, ctx) => handleMcp(req, env as SkillWallEnv, ctx) },
   ],
   endpoints: { inspect: inspectEndpoint },
   schedules: { '0 6 * * *': dailySummary },

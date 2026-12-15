@@ -124,13 +124,37 @@ Keep `skillwall-hook.mjs` next to `skillwall-install.mjs` (it reuses its URL che
 
 Unit tests (`workers/tests/hook.test.mjs`) use a fake `fetch` and a fake disk, and one test runs the hook as a real process.
 
+### MCP Server (`POST /m/skillwall/mcp`)
+
+Agents that speak MCP can call SkillWall as a tool. The server is **stateless** Streamable HTTP: every call is one `POST` with one JSON-RPC object and gets a JSON answer (no SSE stream, no session; `GET` and `DELETE` get `405`). It supports `initialize`, `ping`, `tools/list` and `tools/call`, and offers one read-only tool, `inspect_skill` (`kind`: `skill` or `mcp`, `content`, optional `name`).
+
+- **Same controls as the HTTP gate:** the same `SKILLWALL_API_KEYS` Bearer keys, 60 calls a minute per key, every call stored as metadata with source `mcp`, and a Telegram alert to the owners on `BLOCK`.
+- **No file text in the answer:** the tool returns only `verdict`, `risk_score`, finding `codes`, the content's `sha256`, the audit `id` and a fixed sentence. A poisoned file cannot talk to the calling agent through SkillWall, and Workers AI is not used here.
+- **Browser requests are refused:** any request with an `Origin` header gets `403` (DNS-rebinding / drive-by pages); the body size is checked before parsing; batches and unknown methods get JSON-RPC errors.
+
+Client settings (for example a project `.mcp.json`), with the key taken from the environment:
+
+```json
+{
+  "mcpServers": {
+    "skillwall": {
+      "type": "http",
+      "url": "https://<your-worker>.workers.dev/m/skillwall/mcp",
+      "headers": { "Authorization": "Bearer ${SKILLWALL_API_KEY}" }
+    }
+  }
+}
+```
+
+Unit tests: `workers/tests/mcp.test.ts`.
+
 ---
 
 ## Data Stored & `/forget`
 
 Raw `SKILL.md` and MCP file contents are discarded immediately after scanning and are **never stored** in D1, `schema.js`, or logs.
 
-- **`skillwall_inspections`** (Workers D1 & `tgcloud` `schema.js`): `id`, `user_id`, `source` (`telegram` | `api` | `miniapp`), `name`, `kind` (`skill` | `mcp`), `decision`, `risk`, `capabilities`, `findings` (truncated to 20 structured entries), `size`, `created_at`. Deleted automatically after **30 days** and immediately for the caller via `/forget`.
+- **`skillwall_inspections`** (Workers D1 & `tgcloud` `schema.js`): `id`, `user_id`, `source` (`telegram` | `api` | `miniapp` | `mcp`, Workers only), `name`, `kind` (`skill` | `mcp`), `decision`, `risk`, `capabilities`, `findings` (truncated to 20 structured entries), `size`, `created_at`. Deleted automatically after **30 days** and immediately for the caller via `/forget`.
 - **`skillwall_policy`**: Single-row owner policy toggles JSON (`updated_by`, `updated_at`).
 - **`skillwall_allowlist`**: Owner-configured extra outbound hostnames (`host`, `added_by`, `added_at`).
 - **Rate-limit counters:** Stored in D1 (`sw:tg:<userId>`, `sw:api:<keyHash>`, `sw:app:<userId>`) on Workers and via `cache.incr()` on `tgcloud` — zero per-request KV writes.
