@@ -127,6 +127,14 @@
       "slug": "ct-ip-reputation-monitor"
     },
     {
+      "id": "WRK-06",
+      "github": "Berrkle",
+      "status": "reserved",
+      "date": "2026-12-14",
+      "course": "BGT207",
+      "slug": "four-eyes-access"
+    },
+    {
       "id": "WRK-08",
       "github": "Pireburak",
       "status": "reserved",
