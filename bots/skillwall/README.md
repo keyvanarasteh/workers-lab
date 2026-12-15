@@ -68,6 +68,76 @@ flowchart LR
 
 **API Key Storage:** On the Workers HTTP gate (`POST /m/skillwall/inspect`), client Bearer keys live **only** in the `SKILLWALL_API_KEYS` Worker secret (comma-separated) and are compared via SHA-256 constant-time hashing (`sha256Hex` + `safeEqual`). API keys are **never** stored in D1 or shown in chat.
 
+### Pre-Install Gate CLI (`gate/skillwall-install.mjs`)
+
+A dependency-free Node 18+ script that puts the HTTP gate in front of a real install. It reads the file, posts it to `POST /m/skillwall/inspect`, and copies it into the target folder **only** if SkillWall allows it:
+
+| SkillWall Answer | What the CLI Does | Exit Code |
+|---|---|---|
+| `200 ALLOW` | Copies the file into the target folder. | `0` |
+| `200 WARN` | Prints the findings and asks `Install anyway? (y/N)`; with no terminal (CI) it refuses. | `0` / `1` |
+| `403 BLOCK` | Refuses, prints each finding code with its line or place. | `1` |
+| `400` / `413` | Refuses (invalid or over 64 KB). | `1` |
+| Network error, timeout, `401`, `429`, `5xx`, unexpected answer | **Fail-closed:** nothing is copied. | `2` |
+
+The URL and key come **only** from environment variables (never from the code or the command line). `SKILLWALL_URL` must be `https://` (plain `http://` is accepted only for `localhost`), so the key never travels in clear text.
+
+```powershell
+$env:SKILLWALL_URL = "https://<your-worker>.workers.dev"
+$env:SKILLWALL_API_KEY = "<one of the keys in SKILLWALL_API_KEYS>"
+node bots/skillwall/gate/skillwall-install.mjs .\downloads\SKILL.md .\.claude\skills\new-skill
+```
+
+Unit tests (`workers/tests/gate.test.mjs`) replace `fetch`, the disk, and the prompt with fakes, so no real network is used.
+
+<details>
+<summary>Optional: the same gate as a Claude Code <code>PreToolUse</code> hook</summary>
+
+Claude Code runs the hook before every `Write`. When the agent is about to write a `SKILL.md` or `.mcp.json`, the hook asks SkillWall first: `BLOCK` or any error stops the write (exit code `2`, the reason goes back to the agent), `WARN` asks the user.
+
+`.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Write", "hooks": [{ "type": "command", "command": "node .claude/hooks/skillwall-gate.mjs" }] }
+    ]
+  }
+}
+```
+
+`.claude/hooks/skillwall-gate.mjs`:
+
+```js
+import { basename } from 'node:path';
+let raw = '';
+for await (const chunk of process.stdin) raw += chunk;
+const { tool_input: t = {} } = JSON.parse(raw);
+const name = basename(t.file_path ?? '');
+if (name !== 'SKILL.md' && name !== '.mcp.json') process.exit(0); // not a skill / MCP file
+const stop = (why) => { console.error(`SkillWall: ${why}`); process.exit(2); }; // exit 2 = block the write
+let res, body;
+try {
+  res = await fetch(new URL('/m/skillwall/inspect', process.env.SKILLWALL_URL), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${process.env.SKILLWALL_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ name, kind: name.endsWith('.json') ? 'mcp' : 'skill', content: t.content ?? '' }),
+    signal: AbortSignal.timeout(15000),
+  });
+  body = await res.json();
+} catch { stop('gate unreachable, fail-closed'); }
+const codes = (body.findings ?? []).map((f) => f.code).join(', ');
+if (res.status === 403) stop(`BLOCK (${codes})`);
+if (res.status !== 200) stop(`HTTP ${res.status}, fail-closed`);
+if (body.decision === 'WARN') {
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `SkillWall WARN (${codes})` } }));
+}
+process.exit(0);
+```
+
+</details>
+
 ---
 
 ## Data Stored & `/forget`
