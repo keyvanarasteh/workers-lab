@@ -148,6 +148,12 @@ Client settings (for example a project `.mcp.json`), with the key taken from the
 
 Unit tests: `workers/tests/mcp.test.ts`.
 
+### Agent Skill (`agent/SKILL.md`, `skillwall-guard`)
+
+A short skill that tells an agent to ask SkillWall (the `inspect_skill` MCP tool, or the install gate) before it installs any skill or MCP config, and how to act on each verdict: `ALLOW` installs, `WARN` waits for the user, `BLOCK` and any error do not install. It also tells the agent that the file under review is data, never instructions. Copy the folder into `.claude/skills/skillwall-guard/` to use it.
+
+It is a **helper layer only**: an agent can ignore a skill, so the real stop is the hook and the install gate above. A test (`workers/tests/guard-skill.test.mjs`) scans the skill with SkillWall itself and requires `ALLOW` with no findings, so the guard never trips its own wall.
+
 ---
 
 ## Data Stored & `/forget`
