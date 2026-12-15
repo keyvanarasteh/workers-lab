@@ -1,16 +1,95 @@
 <!doctype html>
-<html lang="en">
+<html lang="tr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Template bot</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <meta name="color-scheme" content="light dark">
+  <title>SkillWall — Telegram Serverless</title>
+  <link rel="stylesheet" href="app.css?v=1">
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="app.js?v=1" defer></script>
 </head>
 <body>
-  <main>
-    <h1>Template bot</h1>
-    <p id="status">Open this page from the bot in Telegram.</p>
+  <main class="container">
+    <header class="header">
+      <p class="eyebrow" data-i18n="eyebrow">SkillWall · tgcloud</p>
+      <h1 data-i18n="title">AI Skill &amp; MCP Güvenlik Kapısı</h1>
+      <p class="subtitle" data-i18n="subtitle">Kurmadan önce görünmez Unicode, prompt injection ve sır sızdırmayı yakala.</p>
+    </header>
+
+    <section id="tg-notice" class="card notice" hidden>
+      <p data-i18n="telegram_only">Bu panel yalnızca Telegram Mini App içinden çalışır. Kimliğini Telegram imzalar.</p>
+    </section>
+
+    <section class="card">
+      <h2 class="section-title" data-i18n="demos_title">Hazır test senaryoları</h2>
+      <div class="demo-grid">
+        <button id="demo-clean" type="button" class="btn demo" data-i18n="demo_clean">Temiz Skill (ALLOW)</button>
+        <button id="demo-warn" type="button" class="btn demo" data-i18n="demo_warn">İzin Dışı Adres (WARN)</button>
+        <button id="demo-unicode" type="button" class="btn demo" data-i18n="demo_unicode">Görünmez Unicode (BLOCK)</button>
+        <button id="demo-exfil" type="button" class="btn demo" data-i18n="demo_exfil">.env + curl | sh (BLOCK)</button>
+        <button id="demo-mcp" type="button" class="btn demo" data-i18n="demo_mcp">Zehirli MCP (BLOCK)</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <form id="inspect-form" autocomplete="off">
+        <div class="field">
+          <label for="file-input" data-i18n="file_label">Dosya seç (.md, .txt, .json — maks. 64 KB)</label>
+          <input id="file-input" type="file" accept=".md,.markdown,.txt,.json">
+        </div>
+
+        <div class="row">
+          <div class="field grow">
+            <label for="name-input" data-i18n="name_label">Dosya adı</label>
+            <input id="name-input" type="text" maxlength="100" placeholder="SKILL.md" value="SKILL.md" required>
+          </div>
+          <div class="field">
+            <label for="kind-select" data-i18n="kind_label">Tür</label>
+            <select id="kind-select">
+              <option value="skill">skill</option>
+              <option value="mcp">mcp</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="content-input" data-i18n="content_label">İçerik</label>
+          <textarea id="content-input" rows="8" placeholder="SKILL.md veya tools.json içeriğini yapıştır..."></textarea>
+        </div>
+
+        <div class="actions">
+          <button id="scan-btn" type="submit" class="btn primary" data-i18n="scan_btn">Tara</button>
+          <button id="clear-btn" type="button" class="btn secondary" data-i18n="clear_btn">Temizle</button>
+        </div>
+      </form>
+    </section>
+
+    <p id="error" class="card error" role="alert" hidden></p>
+
+    <section id="result" class="card" hidden>
+      <div class="result-top">
+        <span id="decision-badge" class="badge"></span>
+        <span id="risk-score" class="score"></span>
+      </div>
+      <progress id="risk-bar" class="risk-bar" max="100" value="0"></progress>
+      <p id="file-meta" class="meta"></p>
+
+      <div id="hidden-box" class="callout hidden-alert" hidden>
+        <strong data-i18n="hidden_title">Gizli Unicode Metni Çözüldü</strong>
+        <pre id="hidden-text"></pre>
+      </div>
+
+      <div id="caps-wrap" hidden>
+        <h3 class="sub-title" data-i18n="caps_title">İstenen yetkiler</h3>
+        <div id="caps-list" class="chips"></div>
+      </div>
+
+      <div>
+        <h3 class="sub-title" data-i18n="findings_title">Bulgular</h3>
+        <ul id="findings-list" class="findings"></ul>
+      </div>
+    </section>
   </main>
-  <script src="app.js"></script>
 </body>
 </html>

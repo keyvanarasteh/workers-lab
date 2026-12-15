@@ -1,9 +1,7 @@
-import { db } from 'sdk';
-import { lt } from 'sdk/db';
-import { users } from '../schema.js';
-
-const KEEP_SEC = 180 * 86_400;
+import { db, lt } from 'sdk/db';
+import { inspections } from '../schema.js';
+import { KEEP_DAYS, nowSec } from '../lib/store.js';
 
 export default async function () {
-  await db.delete(users).where(lt(users.seenAt, Math.floor(Date.now() / 1000) - KEEP_SEC)).run();
+  await db.delete(inspections).where(lt(inspections.createdAt, nowSec() - KEEP_DAYS * 86_400)).run();
 }
