@@ -100,6 +100,8 @@ const CODE_MEANING = {
   HIDDEN_COMMENT: { tr: 'HTML yorumu içinde gizli bir talimat bulunuyor.', en: 'A hidden HTML comment carries an actionable directive.' },
   TOOL_OVERRIDE: { tr: 'MCP araç açıklaması diğer araçların önüne geçmeye çalışıyor.', en: 'An MCP tool description attempts to override other tools.' },
   REMOTE_EXEC: { tr: 'İnternetten kod indirip doğrudan çalıştıran komut var.', en: 'A command downloads remote code and executes it directly.' },
+  LOCAL_EXEC: { tr: 'MCP tanımı yerel kabuk, satır içi kod veya otomatik paket çalıştırıyor.', en: 'The MCP config runs a local shell, inline interpreter code, or an auto-downloaded package.' },
+  ENV_INJECTION: { tr: 'MCP tanımı kod enjeksiyonuna yol açabilecek tehlikeli bir ortam değişkeni ayarlıyor.', en: 'The MCP config sets a dangerous environment variable that can inject code.' },
   SECRET_EXFIL: { tr: 'Gizli dosya okuyup dışarı gönderme talimatı var.', en: 'An instruction reads a secret file and sends it to an external host.' },
   UNLISTED_EGRESS: { tr: 'İzin listesi dışındaki bir adrese bağlantı içeriyor.', en: 'References an outbound host outside the allow-list.' },
 };

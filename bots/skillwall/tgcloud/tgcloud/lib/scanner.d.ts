@@ -2,6 +2,22 @@
 
 export type Decision = 'ALLOW' | 'WARN' | 'BLOCK';
 
+export type FindingCode =
+  | 'TAG_SMUGGLING'
+  | 'BIDI_OVERRIDE'
+  | 'INVISIBLE_CHAR'
+  | 'HOMOGLYPH'
+  | 'OBFUSCATED_PAYLOAD'
+  | 'PROMPT_INJECTION'
+  | 'HIDDEN_COMMENT'
+  | 'TOOL_OVERRIDE'
+  | 'REMOTE_EXEC'
+  | 'LOCAL_EXEC'
+  | 'ENV_INJECTION'
+  | 'SECRET_EXFIL'
+  | 'SECRET_PATH_MENTION'
+  | 'UNLISTED_EGRESS';
+
 export interface FindingParams {
   n?: number;
   text?: string;

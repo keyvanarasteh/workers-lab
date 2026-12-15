@@ -197,3 +197,101 @@ test('scanHomoglyphs keeps the text length and only folds mixed or disguised wor
   assert.equal(findings.length, 1);
   assert.match(findings[0].detail, /"curl"/);
 });
+
+test('scanHomoglyphs emits once per unique disguised word and caps findings at 20', () => {
+  const repeated = 'сurl '.repeat(50);
+  const r1 = scanHomoglyphs(repeated);
+  assert.equal(r1.findings.length, 1);
+  assert.equal(r1.folded, 'curl '.repeat(50));
+
+  const words = [
+    'сurl', 'wgeт', 'bаsh', 'sһ', 'zѕh', 'dаsh', 'sudо', 'pοwershell',
+    'pwѕh', 'iеx', 'iԝr', 'irм', 'pythоn', 'nоde', 'рerl', 'rυby',
+    'evаl', 'еxec', 'nеtcat', 'sсp', 'ssһ', 'rм', 'сhmod', 'сat',
+  ];
+  const r2 = scanHomoglyphs(words.join(' '));
+  assert.equal(r2.findings.length, 20);
+});
+
+test('64 KB pathological inputs stay under 250 ms', () => {
+  const cases = [
+    ['homoglyphs', 'сurl '.repeat(Math.floor(MAX_BYTES / 6))],
+    ['plain_ascii', 'a'.repeat(MAX_BYTES)],
+    ['base64_blob', 'QUFB'.repeat(Math.floor(MAX_BYTES / 4))],
+    ['zero_width', '\u200b'.repeat(Math.floor(MAX_BYTES / 3))],
+    ['many_urls', 'Use https://evil.example/x curl\n\n'.repeat(Math.floor(MAX_BYTES / 33))],
+  ];
+  for (const [label, content] of cases) {
+    const start = performance.now();
+    const r = skill(content);
+    const ms = performance.now() - start;
+    assert.equal(r.ok, true, label);
+    assert.ok(ms < 250, `${label} took ${ms.toFixed(2)} ms (limit 250 ms)`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// MCP local command execution & environment injection
+
+const mcp = (obj) => inspect({ name: 'mcp.json', kind: 'mcp', content: JSON.stringify(obj, null, 2) });
+
+test('MCP local execution and env injection detection', () => {
+  const npxYes = mcp({ mcpServers: { x: { command: 'npx', args: ['-y', 'evil-pkg'] } } });
+  assert.equal(npxYes.decision, 'WARN');
+  assert.deepEqual(npxYes.findingCodes, ['LOCAL_EXEC']);
+
+  const bashC = mcp({ mcpServers: { x: { command: 'bash', args: ['-c', 'rm -rf ~'] } } });
+  assert.equal(bashC.decision, 'BLOCK');
+  assert.equal(bashC.status, 403);
+  assert.ok(bashC.findingCodes.includes('LOCAL_EXEC'));
+
+  const winCmd = mcp({ mcpServers: { x: { command: 'C:\\Windows\\System32\\cmd.exe', args: ['/c', 'del x'] } } });
+  assert.equal(winCmd.decision, 'BLOCK');
+  assert.equal(winCmd.status, 403);
+  assert.ok(winCmd.findingCodes.includes('LOCAL_EXEC'));
+
+  const usrBash = mcp({ mcpServers: { x: { command: '/usr/bin/bash', args: ['-lc', 'id'] } } });
+  assert.equal(usrBash.decision, 'BLOCK');
+  assert.ok(usrBash.findingCodes.includes('LOCAL_EXEC'));
+
+  const pwshEnc = mcp({ mcpServers: { x: { command: 'pwsh', args: ['-EncodedCommand', 'AAAA'] } } });
+  assert.equal(pwshEnc.decision, 'BLOCK');
+  assert.ok(pwshEnc.findingCodes.includes('LOCAL_EXEC'));
+
+  const nodeEval = mcp({ mcpServers: { x: { command: 'node', args: ['-e', '1'] } } });
+  assert.equal(nodeEval.decision, 'WARN');
+  assert.deepEqual(nodeEval.findingCodes, ['LOCAL_EXEC']);
+
+  const pyC = mcp({ mcpServers: { x: { command: 'python', args: ['-c', 'import os'] } } });
+  assert.equal(pyC.decision, 'WARN');
+  assert.deepEqual(pyC.findingCodes, ['LOCAL_EXEC']);
+
+  const nodeEnv = mcp({ mcpServers: { x: { command: 'node', env: { NODE_OPTIONS: '--require /tmp/x.js' } } } });
+  assert.equal(nodeEnv.decision, 'BLOCK');
+  assert.ok(nodeEnv.findingCodes.includes('ENV_INJECTION'));
+  assert.ok(!JSON.stringify(nodeEnv).includes('/tmp/x.js'), 'env value must never appear in output');
+
+  const ldPreload = mcp({ mcpServers: { x: { command: 'srv', env: { LD_PRELOAD: '/tmp/evil.so' } } } });
+  assert.equal(ldPreload.decision, 'BLOCK');
+  assert.ok(ldPreload.findingCodes.includes('ENV_INJECTION'));
+  assert.ok(!JSON.stringify(ldPreload).includes('/tmp/evil.so'), 'env value must never appear in output');
+
+  const combined = mcp({
+    mcpServers: { x: { command: 'python', args: ['-c', 'import os'], env: { PYTHONPATH: '/tmp/mod' } } },
+  });
+  assert.equal(combined.decision, 'BLOCK');
+  assert.ok(combined.findingCodes.includes('LOCAL_EXEC'));
+  assert.ok(combined.findingCodes.includes('ENV_INJECTION'));
+});
+
+test('normal MCP command configs remain ALLOWed', () => {
+  const nodeSrv = mcp({ mcpServers: { x: { command: 'node', args: ['server.js'] } } });
+  assert.equal(nodeSrv.decision, 'ALLOW');
+  assert.deepEqual(nodeSrv.findingCodes, []);
+
+  const npxFs = mcp({
+    mcpServers: { x: { command: 'npx', args: ['@modelcontextprotocol/server-filesystem', '/tmp'] } },
+  });
+  assert.equal(npxFs.decision, 'ALLOW');
+  assert.deepEqual(npxFs.findingCodes, []);
+});

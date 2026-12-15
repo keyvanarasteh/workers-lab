@@ -38,6 +38,8 @@ const MEANING: Record<string, { tr: string; en: string }> = {
   HIDDEN_COMMENT: { tr: 'gizli bir HTML yorumunun içinde talimat var', en: 'a hidden HTML comment carries an instruction' },
   TOOL_OVERRIDE: { tr: 'araç tanımı, diğer araçların yerine geçmeye çalışıyor', en: 'a tool description tries to take over other tools' },
   REMOTE_EXEC: { tr: 'internetten kod indirip doğrudan çalıştıran bir komut var', en: 'a command downloads code and runs it directly' },
+  LOCAL_EXEC: { tr: 'MCP yapılandırması yerel bir kabuk, yorumlayıcı ya da uzaktan indirilen paket çalıştırıyor', en: 'the MCP config runs a local shell, inline interpreter code, or auto-downloaded package' },
+  ENV_INJECTION: { tr: 'MCP yapılandırması kod yükleyen tehlikeli bir ortam değişkeni ayarlıyor', en: 'the MCP config sets a dangerous environment variable that can inject code' },
   SECRET_EXFIL: { tr: 'gizli bir dosyayı (ör. .env) okuyup dışarı gönderme talimatı var', en: 'an instruction reads a secret file (e.g. .env) and sends it out' },
   UNLISTED_EGRESS: { tr: 'izin listesinde olmayan bir adrese bağlanılıyor', en: 'it connects to a host that is not on the allow-list' },
 };

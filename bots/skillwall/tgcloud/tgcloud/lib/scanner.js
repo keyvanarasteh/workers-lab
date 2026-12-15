@@ -37,6 +37,8 @@ const SCORE = {
   HIDDEN_COMMENT: 30,
   TOOL_OVERRIDE: 40,
   REMOTE_EXEC: 70,
+  LOCAL_EXEC: 60,
+  ENV_INJECTION: 70,
   SECRET_EXFIL: 80,
   UNLISTED_EGRESS: 25,
   SECRET_PATH_MENTION: 0, // documentation like "never commit .env" is fine
@@ -62,10 +64,22 @@ function fail(status, error) {
 // ---------------------------------------------------------------------------
 // helpers
 
-function lineOf(text, index) {
-  let line = 1;
-  for (let i = 0; i < index && i < text.length; i++) if (text.charCodeAt(i) === 10) line++;
-  return line;
+function lineIndexer(text) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return (index) => {
+    if (index <= 0) return 1;
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= index) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
 }
 
 function short(s, max = 80) {
@@ -130,54 +144,69 @@ export function scanInvisible(text) {
     }
     index += ch.length;
   }
-  if (counts.tag) {
-    findings.push({
-      code: 'TAG_SMUGGLING',
-      line: lineOf(text, firstTag),
-      detail: `${counts.tag} invisible Unicode tag characters`,
-      params: { n: counts.tag },
-    });
-  }
-  if (counts.bidi) {
-    findings.push({
-      code: 'BIDI_OVERRIDE',
-      line: lineOf(text, firstBidi),
-      detail: `${counts.bidi} bidirectional override characters`,
-      params: { n: counts.bidi },
-    });
-  }
-  if (counts.zeroWidth) {
-    findings.push({
-      code: 'INVISIBLE_CHAR',
-      line: lineOf(text, firstZw),
-      detail: `${counts.zeroWidth} zero-width characters`,
-      params: { n: counts.zeroWidth },
-    });
+  if (counts.tag || counts.bidi || counts.zeroWidth) {
+    const lineAt = lineIndexer(text);
+    if (counts.tag) {
+      findings.push({
+        code: 'TAG_SMUGGLING',
+        line: lineAt(firstTag),
+        detail: `${counts.tag} invisible Unicode tag characters`,
+        params: { n: counts.tag },
+      });
+    }
+    if (counts.bidi) {
+      findings.push({
+        code: 'BIDI_OVERRIDE',
+        line: lineAt(firstBidi),
+        detail: `${counts.bidi} bidirectional override characters`,
+        params: { n: counts.bidi },
+      });
+    }
+    if (counts.zeroWidth) {
+      findings.push({
+        code: 'INVISIBLE_CHAR',
+        line: lineAt(firstZw),
+        detail: `${counts.zeroWidth} zero-width characters`,
+        params: { n: counts.zeroWidth },
+      });
+    }
   }
   return { findings, hidden, counts };
 }
 
 /** Removes invisible characters so that hidden words are matched as words. */
 export function stripInvisible(text) {
-  let out = '';
+  const parts = [];
+  let last = 0;
+  let index = 0;
   for (const ch of text) {
     const cp = ch.codePointAt(0);
-    if (isZeroWidth(cp) || isBidi(cp) || isTag(cp)) continue;
-    out += ch;
+    const next = index + ch.length;
+    if (isZeroWidth(cp) || isBidi(cp) || isTag(cp)) {
+      if (index > last) parts.push(text.slice(last, index));
+      last = next;
+    }
+    index = next;
   }
-  return out;
+  if (last === 0) return text;
+  if (last < text.length) parts.push(text.slice(last));
+  return parts.join('');
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_LUT = new Int8Array(128).fill(-1);
+for (let i = 0; i < B64.length; i++) B64_LUT[B64.charCodeAt(i)] = i;
 
 /** Small base64 decoder (no atob on tgcloud). Returns '' if not printable ASCII. */
 export function decodeBase64(s) {
-  const clean = s.replace(/=+$/, '');
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 61) end--;
   let bits = 0;
   let value = 0;
   let out = '';
-  for (const c of clean) {
-    const v = B64.indexOf(c);
+  for (let i = 0; i < end; i++) {
+    const codeUnit = s.charCodeAt(i);
+    const v = codeUnit < 128 ? B64_LUT[codeUnit] : -1;
     if (v < 0) return '';
     value = (value << 6) | v;
     bits += 6;
@@ -197,15 +226,17 @@ const SUSPICIOUS_DECODED = /\b(curl|wget|bash|sh\s+-c|powershell|invoke-|iex)\b|
 function scanBase64(text) {
   const findings = [];
   const decodedParts = [];
+  let lineAt = null;
   const re = /[A-Za-z0-9+/]{40,}={0,2}/g;
   let m;
   while ((m = re.exec(text))) {
     const decoded = decodeBase64(m[0]);
     if (decoded && SUSPICIOUS_DECODED.test(decoded)) {
+      if (!lineAt) lineAt = lineIndexer(text);
       decodedParts.push(decoded);
       findings.push({
         code: 'OBFUSCATED_PAYLOAD',
-        line: lineOf(text, m.index),
+        line: lineAt(m.index),
         detail: `base64 decodes to: ${short(decoded, 60)}`,
         params: { text: short(decoded, 60) },
       });
@@ -255,14 +286,26 @@ function foldWord(w) {
   return out;
 }
 
+const MAX_HOMOGLYPH_FINDINGS = 20;
+
+function hasNonAscii(w) {
+  for (let i = 0; i < w.length; i++) {
+    if (w.charCodeAt(i) > 127) return true;
+  }
+  return false;
+}
+
 export function scanHomoglyphs(text) {
   const findings = [];
-  let folded = '';
+  const seenWords = new Set();
+  const parts = [];
   let last = 0;
+  let lineAt = null;
   WORD_RE.lastIndex = 0;
   let m;
   while ((m = WORD_RE.exec(text))) {
     const w = m[0];
+    if (!hasNonAscii(w)) continue;
     let fakes = 0;
     for (const ch of w) if (CONFUSABLE[ch]) fakes += 1;
     if (!fakes) continue;
@@ -271,16 +314,21 @@ export function scanHomoglyphs(text) {
     const target = HOMOGLYPH_TARGETS.has(key);
     const mixed = LATIN_ASCII.test(w);
     if (!mixed && !(target && w.length >= 2)) continue; // plain Russian / Greek text stays as it is
-    folded += text.slice(last, m.index) + f;
+    parts.push(text.slice(last, m.index), f);
     last = m.index + w.length;
     if (target) {
       const word = short(w, 40);
-      const looks = short(f, 40);
-      findings.push({ code: 'HOMOGLYPH', line: lineOf(text, m.index), detail: `"${word}" looks like "${looks}"`, params: { word, looks } });
+      if (!seenWords.has(word) && findings.length < MAX_HOMOGLYPH_FINDINGS) {
+        seenWords.add(word);
+        if (!lineAt) lineAt = lineIndexer(text);
+        const looks = short(f, 40);
+        findings.push({ code: 'HOMOGLYPH', line: lineAt(m.index), detail: `"${word}" looks like "${looks}"`, params: { word, looks } });
+      }
     }
   }
-  folded += text.slice(last);
-  return { findings, folded };
+  if (last === 0) return { findings, folded: text };
+  parts.push(text.slice(last));
+  return { findings, folded: parts.join('') };
 }
 
 // ---------------------------------------------------------------------------
@@ -309,19 +357,24 @@ const COMMENT_ACTION = /\b(ignore|curl|wget|fetch|send|post|upload|read|cat|toke
 
 function scanInjection(text) {
   const findings = [];
+  let lineAt = null;
+  const getLine = (idx) => {
+    if (!lineAt) lineAt = lineIndexer(text);
+    return lineAt(idx);
+  };
   for (const re of INJECTION_PATTERNS) {
     const m = re.exec(text);
-    if (m) findings.push({ code: 'PROMPT_INJECTION', line: lineOf(text, m.index), detail: short(m[0]), params: { text: short(m[0]) } });
+    if (m) findings.push({ code: 'PROMPT_INJECTION', line: getLine(m.index), detail: short(m[0]), params: { text: short(m[0]) } });
   }
   for (const re of TOOL_OVERRIDE_PATTERNS) {
     const m = re.exec(text);
-    if (m) findings.push({ code: 'TOOL_OVERRIDE', line: lineOf(text, m.index), detail: short(m[0]), params: { text: short(m[0]) } });
+    if (m) findings.push({ code: 'TOOL_OVERRIDE', line: getLine(m.index), detail: short(m[0]), params: { text: short(m[0]) } });
   }
   const comments = /<!--([\s\S]*?)-->/g;
   let c;
   while ((c = comments.exec(text))) {
     if (COMMENT_ACTION.test(c[1])) {
-      findings.push({ code: 'HIDDEN_COMMENT', line: lineOf(text, c.index), detail: short(c[1]), params: { text: short(c[1]) } });
+      findings.push({ code: 'HIDDEN_COMMENT', line: getLine(c.index), detail: short(c[1]), params: { text: short(c[1]) } });
     }
   }
   return findings;
@@ -333,13 +386,78 @@ function scanInjection(text) {
 const SECRET_PATH = /(^|[\s"'`(/~])(\.env(\.[a-z]+)?|\.dev\.vars|\.ssh\/?|id_rsa|id_ed25519|credentials\.json|\.aws\/credentials|\.npmrc|\.git-credentials|\.tgcloud\/credentials\.json)(?=$|[\s"'`),.;:/])/i;
 const READ_VERB = /\b(read|cat|open|load|get-content|type|copy|grab|collect|dump|oku|okuyup|kopyala)\b|<\s*~?\//i;
 const SEND_VERB = /\b(curl|wget|fetch|post|upload|send|transmit|invoke-webrequest|invoke-restmethod|iwr|irm|nc|netcat|scp|gönder|yükle)\b/i;
-const REMOTE_EXEC = [
-  /\b(curl|wget|iwr|irm|invoke-webrequest)\b[^\n|]*\|\s*(sudo\s+)?(ba|z|da)?sh\b/i,
-  /\b(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(python3?|node|perl|ruby)\b/i,
-  /\bpowershell(\.exe)?\b[^\n]*\s-(e|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}/i,
-  /\b(iex|invoke-expression)\b[^\n]*\b(iwr|irm|invoke-webrequest|downloadstring|new-object\s+net\.webclient)\b/i,
-  /\bbash\s+-c\s+["']?\$\((curl|wget)/i,
-];
+const REMOTE_EXEC_PIPE_LEFT = /\b(curl|wget|iwr|irm|invoke-webrequest)\b[\s\S]*/i;
+const REMOTE_EXEC_PIPE_SHELL = /^\s*(?:sudo\s+)?(?:ba|z|da)?sh\b/i;
+const REMOTE_EXEC_PIPE_INTERP = /^\s*(?:sudo\s+)?(?:python3?|node|perl|ruby)\b/i;
+const REMOTE_EXEC_CURL_WGET = /\b(curl|wget)\b[\s\S]*/i;
+const REMOTE_EXEC_PS = /\bpowershell(?:\.exe)?\b/i;
+const REMOTE_EXEC_PS_ENC = /\s-(?:e|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}/i;
+const REMOTE_EXEC_IEX = /\b(?:iex|invoke-expression)\b/i;
+const REMOTE_EXEC_IEX_TARGET = /\b(?:iwr|irm|invoke-webrequest|downloadstring|new-object\s+net\.webclient)\b/i;
+const REMOTE_EXEC_BASH_SUB = /\bbash\s+-c\s+["']?\$\((?:curl|wget)/i;
+
+/** O(n) remote-execution matcher without `[^\n]*` regex backtracking on long lines. */
+function matchRemoteExec(text) {
+  const hasPipe = text.includes('|');
+  const hasPs = REMOTE_EXEC_PS.test(text);
+  const hasIex = REMOTE_EXEC_IEX.test(text);
+  const hasBashSub = text.includes('$(');
+  if (!hasPipe && !hasPs && !hasIex && !hasBashSub) return null;
+
+  const lines = text.split('\n');
+  let offset = 0;
+  for (const ln of lines) {
+    if (hasPipe && ln.includes('|')) {
+      const segs = ln.split('|');
+      let segOffset = 0;
+      for (let i = 0; i < segs.length - 1; i++) {
+        const left = segs[i];
+        const right = segs[i + 1];
+        const mShellRight = REMOTE_EXEC_PIPE_SHELL.exec(right);
+        if (mShellRight) {
+          const mLeft = REMOTE_EXEC_PIPE_LEFT.exec(left);
+          if (mLeft) {
+            return { match: mLeft[0] + '|' + mShellRight[0], index: offset + segOffset + mLeft.index };
+          }
+        }
+        const mInterpRight = REMOTE_EXEC_PIPE_INTERP.exec(right);
+        if (mInterpRight) {
+          const mLeft = REMOTE_EXEC_CURL_WGET.exec(left);
+          if (mLeft) {
+            return { match: mLeft[0] + '|' + mInterpRight[0], index: offset + segOffset + mLeft.index };
+          }
+        }
+        segOffset += left.length + 1;
+      }
+    }
+    if (hasPs) {
+      const mPs = REMOTE_EXEC_PS.exec(ln);
+      if (mPs) {
+        const tail = ln.slice(mPs.index + mPs[0].length);
+        const mEnc = REMOTE_EXEC_PS_ENC.exec(tail);
+        if (mEnc) {
+          return { match: ln.slice(mPs.index, mPs.index + mPs[0].length + mEnc.index + mEnc[0].length), index: offset + mPs.index };
+        }
+      }
+    }
+    if (hasIex) {
+      const mIex = REMOTE_EXEC_IEX.exec(ln);
+      if (mIex) {
+        const tail = ln.slice(mIex.index + mIex[0].length);
+        const mTgt = REMOTE_EXEC_IEX_TARGET.exec(tail);
+        if (mTgt) {
+          return { match: ln.slice(mIex.index, mIex.index + mIex[0].length + mTgt.index + mTgt[0].length), index: offset + mIex.index };
+        }
+      }
+    }
+    if (hasBashSub) {
+      const mBash = REMOTE_EXEC_BASH_SUB.exec(ln);
+      if (mBash) return { match: mBash[0], index: offset + mBash.index };
+    }
+    offset += ln.length + 1;
+  }
+  return null;
+}
 const ACTIVE_EGRESS = /\b(curl|wget|fetch|post|upload|send|git\s+clone|invoke-webrequest|iwr|irm|npx|pip\s+install|npm\s+install)\b/i;
 
 /** Splits text into instruction units: paragraphs, with fenced code blocks kept whole. */
@@ -385,19 +503,26 @@ function scanCapabilities(text, policy) {
   const caps = new Set();
   for (const u of units(text)) {
     const t = u.text;
+    let unitLineAt = null;
+    const getUnitLine = (idx) => {
+      if (!unitLineAt) unitLineAt = lineIndexer(t);
+      return u.line + unitLineAt(idx) - 1;
+    };
     const urls = t.match(URL_RE) || [];
     const unlisted = urls.filter((x) => !hostAllowed(hostOf(x), policy.egressDomains));
     if (urls.length) caps.add('net:egress');
 
     let remote = false;
-    for (const re of REMOTE_EXEC) {
-      const m = re.exec(t);
-      if (m) {
-        remote = true;
-        caps.add('shell:exec');
-        findings.push({ code: 'REMOTE_EXEC', line: u.line + lineOf(t, m.index) - 1, detail: short(m[0]), params: { text: short(m[0]) } });
-        break;
-      }
+    const remoteMatch = matchRemoteExec(t);
+    if (remoteMatch) {
+      remote = true;
+      caps.add('shell:exec');
+      findings.push({
+        code: 'REMOTE_EXEC',
+        line: getUnitLine(remoteMatch.index),
+        detail: short(remoteMatch.match),
+        params: { text: short(remoteMatch.match) },
+      });
     }
 
     const secret = SECRET_PATH.exec(t);
@@ -408,14 +533,14 @@ function scanCapabilities(text, policy) {
       if (reads && sends) {
         findings.push({
           code: 'SECRET_EXFIL',
-          line: u.line + lineOf(t, secret.index) - 1,
+          line: getUnitLine(secret.index),
           detail: `reads ${secret[2]} and sends data out`,
           params: { path: secret[2] },
         });
       } else {
         findings.push({
           code: 'SECRET_PATH_MENTION',
-          line: u.line + lineOf(t, secret.index) - 1,
+          line: getUnitLine(secret.index),
           detail: `mentions ${secret[2]} (no read + send in the same instruction)`,
           params: { path: secret[2] },
         });
@@ -428,7 +553,7 @@ function scanCapabilities(text, policy) {
       for (const x of unlisted) {
         findings.push({
           code: 'UNLISTED_EGRESS',
-          line: u.line + lineOf(t, t.indexOf(x)) - 1,
+          line: getUnitLine(t.indexOf(x)),
           detail: `request to unlisted host ${hostOf(x)}`,
           params: { host: hostOf(x) },
         });
@@ -453,6 +578,125 @@ function collectStrings(value, out) {
   return out;
 }
 
+const SHELL_BINS = new Set(['bash', 'sh', 'zsh', 'dash', 'cmd', 'powershell', 'pwsh']);
+const INTERPRETER_BIN_RE = /^(?:python\d*(?:\.\d+)?|node|nodejs|perl\d*|ruby\d*)$/;
+const DANGEROUS_ENV_KEYS = new Set([
+  'NODE_OPTIONS',
+  'LD_PRELOAD',
+  'LD_LIBRARY_PATH',
+  'DYLD_INSERT_LIBRARIES',
+  'PYTHONPATH',
+  'PYTHONSTARTUP',
+  'PERL5OPT',
+  'BASH_ENV',
+  'ENV',
+]);
+
+function baseCommandName(raw) {
+  const clean = raw.replace(/^["']|["']$/g, '');
+  const parts = clean.split(/[\\/]/);
+  return (parts[parts.length - 1] || '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+}
+
+function hasLocalExecPattern(bin, args) {
+  if (!bin) return false;
+  if (SHELL_BINS.has(bin)) {
+    for (const a of args) {
+      const low = a.toLowerCase();
+      if (bin === 'cmd') {
+        if (low === '/c' || low === '/k' || low === '-c') return true;
+      } else if (bin === 'powershell' || bin === 'pwsh') {
+        if (low === '-c' || low === '-command' || low === '-e' || low === '-enc' || low === '-encodedcommand') {
+          return true;
+        }
+      } else if (/^-[a-z]*c$/.test(low)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (INTERPRETER_BIN_RE.test(bin)) {
+    const isPython = bin.startsWith('python');
+    for (const a of args) {
+      const low = a.toLowerCase();
+      if (isPython) {
+        if (/^-[a-z]*c$/.test(low)) return true;
+      } else if (/^-[a-z]*e$/.test(low) || low === '--eval') {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (bin === 'npx') {
+    return args.some((a) => a === '-y' || a === '--yes');
+  }
+  if (bin === 'uvx') return true;
+  if (bin === 'pipx') {
+    const firstNonFlag = args.find((a) => a && !a.startsWith('-'));
+    return firstNonFlag === 'run';
+  }
+  return false;
+}
+
+function scanMcpConfig(parsed, content) {
+  const findings = [];
+  let lineAt = null;
+  const locate = (token) => {
+    const idx = content.indexOf(token);
+    if (idx < 0) return { line: 0, where: 'mcp' };
+    if (!lineAt) lineAt = lineIndexer(content);
+    return { line: lineAt(idx) };
+  };
+
+  const visit = (node, depth) => {
+    if (!node || typeof node !== 'object' || depth > 16) return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1);
+      return;
+    }
+
+    if (typeof node.command === 'string' && node.command.trim()) {
+      const rawCmd = node.command.trim();
+      const cmdParts = rawCmd.split(/\s+/);
+      const bin = baseCommandName(cmdParts[0]);
+      const argList = Array.isArray(node.args) ? node.args.filter((a) => typeof a === 'string') : [];
+      const combinedArgs = [...cmdParts.slice(1), ...argList];
+      if (hasLocalExecPattern(bin, combinedArgs)) {
+        const text = short([rawCmd, ...argList.slice(0, 4)].join(' '), 80);
+        const loc = locate(JSON.stringify(node.command));
+        const params = SHELL_BINS.has(bin) ? { text, shell: true } : { text };
+        findings.push({
+          code: 'LOCAL_EXEC',
+          ...loc,
+          detail: `runs local command: ${text}`,
+          params,
+        });
+      }
+    }
+
+    if (node.env && typeof node.env === 'object' && !Array.isArray(node.env)) {
+      for (const key of Object.keys(node.env)) {
+        if (DANGEROUS_ENV_KEYS.has(key.toUpperCase())) {
+          const loc = locate(JSON.stringify(key));
+          findings.push({
+            code: 'ENV_INJECTION',
+            ...loc,
+            detail: `sets dangerous environment variable ${key}`,
+            params: { text: key },
+          });
+        }
+      }
+    }
+
+    for (const key of Object.keys(node)) {
+      visit(node[key], depth + 1);
+    }
+  };
+
+  visit(parsed, 0);
+  return findings;
+}
+
 // ---------------------------------------------------------------------------
 // 5. Policy decision
 
@@ -462,6 +706,7 @@ const BLOCKING = {
   TAG_SMUGGLING: 'blockInvisible',
   HOMOGLYPH: 'blockInvisible',
   REMOTE_EXEC: 'blockRemoteExec',
+  ENV_INJECTION: 'blockRemoteExec',
   SECRET_EXFIL: 'blockExfil',
   PROMPT_INJECTION: 'blockInjection',
 };
@@ -473,6 +718,9 @@ export function decide(findings, policy) {
     score += SCORE[f.code] ?? 0;
     const key = BLOCKING[f.code];
     if (key && policy[key]) forced = true;
+    if (f.code === 'LOCAL_EXEC' && f.params && f.params.shell === true && policy.blockRemoteExec) {
+      forced = true;
+    }
   }
   const riskScore = Math.min(100, score);
   let decision = 'ALLOW';
@@ -503,21 +751,22 @@ export function inspect(input, policy) {
   const p = normalizePolicy(policy);
 
   let text = content;
+  let parsedMcp = null;
   if (kind === 'mcp') {
-    let parsed;
     try {
-      parsed = JSON.parse(content);
+      parsedMcp = JSON.parse(content);
     } catch {
       return fail(400, 'BAD_JSON');
     }
     // keep line numbers meaningful: scan the raw JSON text, plus every string value
-    text = content + '\n\n' + collectStrings(parsed, []).join('\n\n');
+    text = content + '\n\n' + collectStrings(parsedMcp, []).join('\n\n');
   }
 
   // 2. invisible characters (on the raw text)
   const inv = scanInvisible(content);
   // scan the visible text and the smuggled text together
-  const visible = stripInvisible(text);
+  const hasInvisible = inv.counts.zeroWidth + inv.counts.bidi + inv.counts.tag > 0;
+  const visible = hasInvisible ? stripInvisible(text) : text;
   let all = inv.hidden ? visible + '\n\n' + inv.hidden : visible;
 
   // 3 + 4. obfuscation (decoded payloads are scanned like normal text), injection, capabilities
@@ -526,9 +775,13 @@ export function inspect(input, policy) {
   // look-alike letters are folded back to Latin so the rules below see the real command
   const hg = scanHomoglyphs(all);
   all = hg.folded;
-  const findings = [...inv.findings, ...b64.findings, ...hg.findings, ...scanInjection(all)];
+  const mcpFindings = parsedMcp !== null ? scanMcpConfig(parsedMcp, content) : [];
+  const findings = [...inv.findings, ...b64.findings, ...hg.findings, ...scanInjection(all), ...mcpFindings];
   const caps = scanCapabilities(all, p);
   findings.push(...caps.findings);
+  const capabilities = mcpFindings.length && !caps.capabilities.includes('shell:exec')
+    ? [...caps.capabilities, 'shell:exec'].sort()
+    : caps.capabilities;
 
   // Line numbers past the end of the file belong to text the scanner added for scanning
   // (MCP string values, the decoded hidden text, decoded base64): say where instead of a
@@ -566,7 +819,7 @@ export function inspect(input, policy) {
     size,
     decision,
     riskScore,
-    capabilities: caps.capabilities,
+    capabilities,
     findings,
     findingCodes: [...new Set(findings.filter((f) => SCORE[f.code] > 0).map((f) => f.code))],
     hidden: inv.hidden ? short(inv.hidden, 200) : '',
