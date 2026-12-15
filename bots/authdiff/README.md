@@ -12,6 +12,13 @@ sent it and **whose** data came back. Testers replay the same request as several
 user B, admin) and compare the answers, like the Burp *Autorize* extension. By hand this is slow, cells get
 missed, and the evidence ends up as screenshots.
 
+## Who it is for
+
+- **Pentest teams and students** testing their own lab applications: one engagement scope, several admins, each
+  admin sees only their own runs and findings.
+- **Developers** who want to check after a fix that every role is refused where it should be (re-run the same
+  request list, compare the heatmaps).
+
 ## How it works
 
 1. **Scope first.** An admin adds the lab host in a private chat: `/scope add 192.168.56.10:3000`.
