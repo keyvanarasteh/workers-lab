@@ -68,6 +68,24 @@ body {
   color: var(--muted);
 }
 
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -161,6 +179,11 @@ textarea {
   font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.15s ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .btn.primary {
@@ -175,9 +198,37 @@ textarea {
   color: var(--text);
 }
 
+.btn.demo-allow {
+  border-left: 3px solid var(--allow-fg);
+}
+
+.btn.demo-warn {
+  border-left: 3px solid var(--warn-fg);
+}
+
+.btn.demo-block {
+  border-left: 3px solid var(--block-fg);
+}
+
+.btn.demo-wide {
+  grid-column: 1 / -1;
+}
+
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.card.result-allow {
+  border-left: 4px solid var(--allow-fg);
+}
+
+.card.result-warn {
+  border-left: 4px solid var(--warn-fg);
+}
+
+.card.result-block {
+  border-left: 4px solid var(--block-fg);
 }
 
 .error {

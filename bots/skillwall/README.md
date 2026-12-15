@@ -23,16 +23,31 @@ Coding agents and ops bots routinely ingest third-party `SKILL.md` instructions 
 
 **Instant deterministic decisions:** Policy rules decide at once (`ALLOW` `200`, `WARN` `200`, `BLOCK` `403`) with zero human approval buttons. Users and owners inspect details via the **`View Findings`** (`Bulguları gör`) button.
 
+### Detection Matrix
+
+| Threat Category | Finding Code(s) | Default Verdict |
+|---|---|---|
+| Invisible Unicode / Tag smuggling / Bidi | `TAG_SMUGGLING`, `BIDI_OVERRIDE`, `INVISIBLE_CHAR` | `BLOCK` (`403`) |
+| Cyrillic/Greek homoglyph disguise (Turkish text unaffected) | `HOMOGLYPH` | `BLOCK` (`403`) |
+| Prompt injection / hidden HTML directive / MCP tool takeover | `PROMPT_INJECTION`, `HIDDEN_COMMENT`, `TOOL_OVERRIDE` | `BLOCK` (`403`) |
+| Piped remote execution / Base64 shell payload | `REMOTE_EXEC`, `OBFUSCATED_PAYLOAD` | `BLOCK` (`403`) |
+| MCP local shell / inline interpreter / env code injection | `LOCAL_EXEC`, `ENV_INJECTION` | `BLOCK` (`403`) |
+| Secret file read combined with outbound exfiltration | `SECRET_EXFIL` | `BLOCK` (`403`) |
+| Outbound URL outside the allow-list | `UNLISTED_EGRESS` | `WARN` (`200`) |
+| Legitimate docs warning about `.env` (e.g. `bgt207-workers-lab.SKILL.md`) | *(intent-aware, no exfil)* | `ALLOW` (`200`) |
+
 ---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  U["User / Agent / CI"] -->|"Telegram Command or .md/.json Document"| WGW["Cloudflare Workers (workers-engine)"]
-  U -->|"POST /m/skillwall/inspect (Bearer SKILLWALL_API_KEYS)"| WGW
+  U["User / Telegram"] -->|"Command or .md/.json Document"| WGW["Cloudflare Workers (workers-engine)"]
   U -->|"Mini App /tg/app/ (tma initData)"| WGW
-  U -->|"Telegram Command, getFileContent, or Mini App"| TGW["Telegram Serverless (workers-engine-tgcloud)"]
+  CLI["CLI / Hook (skillwall-install, skillwall-hook)"] -->|"POST /m/skillwall/inspect (Bearer Key)"| WGW
+  MCP["AI Agent (MCP)"] -->|"POST /m/skillwall/mcp (JSON-RPC)"| WGW
+  ADM["Owner (Cloudflare Access)"] -->|"GET /m/skillwall/admin (Access JWT)"| WGW
+  U -->|"Command, getFileContent, or Mini App"| TGW["Telegram Serverless (workers-engine-tgcloud)"]
 
   subgraph CF ["Cloudflare Workers Half"]
     WGW -->|"Shared Pure-JS Core"| WSCAN["tgcloud/lib/scanner.js"]
@@ -66,7 +81,7 @@ flowchart LR
 | `View Findings` (`sw:f:<id>`) | Caller or Owner | Shows full finding codes and line/location details; refused for other users. |
 | `POST /m/skillwall/inspect` | Bearer Key | Pre-install HTTP gate on Workers returning `200` (`ALLOW`/`WARN`), `403` (`BLOCK`), `400`/`413` (invalid/oversized), `401` (bad key), or `429` (rate limit). |
 | `GET /m/skillwall/admin` | Cloudflare Access (e-mail policy) | Read-only admin page: 24 h `ALLOW`/`WARN`/`BLOCK` counts, the 20 latest metadata-only inspections, and the active policy. Closed (`404`) until `ACCESS_TEAM_DOMAIN` and `ACCESS_ADMIN_AUD` are set. |
-| Mini App | Telegram `initData` | Live inspector with `.md`/`.txt`/`.json` file picker and 4 one-click demo scenarios (*Clean Skill `ALLOW`*, *Unlisted Host `WARN`*, *Invisible Unicode `BLOCK`*, *`.env + curl \| sh` `BLOCK`*). |
+| Mini App | Telegram `initData` | Live inspector with `.md`/`.txt`/`.json` file picker and 5 one-click demo scenarios (*Clean Skill `ALLOW`*, *Unlisted Host `WARN`*, *Invisible Unicode `BLOCK`*, *`.env + curl \| sh` `BLOCK`*, *Poisoned MCP `BLOCK`*). |
 
 **API Key Storage:** On the Workers HTTP gate (`POST /m/skillwall/inspect`), client Bearer keys live **only** in the `SKILLWALL_API_KEYS` Worker secret (comma-separated) and are compared via SHA-256 constant-time hashing (`sha256Hex` + `safeEqual`). API keys are **never** stored in D1 or shown in chat.
 
@@ -176,6 +191,12 @@ Raw `SKILL.md` and MCP file contents are discarded immediately after scanning an
 - **Prompt-injection-safe Workers AI:** Workers AI never makes allow/block decisions and never sees the scanned file. For `WARN` / `BLOCK` on Workers, only mapped human-readable finding meanings wrapped inside `<input>...</input>` are passed across a 3-model fallback chain (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` → `@cf/google/gemma-4-26b-a4b-it` → `@cf/meta/llama-3.1-8b-instruct-fp8`), with output HTML-escaped and graceful fallback to `null` if unavailable. `tgcloud` has no Workers AI and no secrets.
 - **Strict Mini App CSP & escaping:** Both Mini Apps use external scripts/styles with zero inline `<script>`/`<style>` and zero `innerHTML` (DOM built with `textContent`). All Telegram HTML messages escape untrusted names and decoded hidden text via `escapeHtml`.
 - **Secret & repo hygiene:** Committed `wrangler.jsonc` keeps `REPLACE_WITH_...` placeholders; `.dev.vars` and `.local-setup/` are git-ignored; `npm run scan-secrets` enforces zero tokens or student numbers.
+
+---
+
+## Proof Video
+
+- Proof video (3–5 min, unlisted): _to be added before final PR submission_.
 
 ---
 

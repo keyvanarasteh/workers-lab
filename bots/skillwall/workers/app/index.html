@@ -7,9 +7,9 @@
   <meta name="tg-bot" content="">
   <meta name="tg-bot-id" content="">
   <title>SkillWall</title>
-  <link rel="stylesheet" href="app.css?v=1">
+  <link rel="stylesheet" href="app.css?v=2">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="app.js?v=1" defer></script>
+  <script src="app.js?v=2" defer></script>
 </head>
 <body>
   <main class="container">
@@ -17,6 +17,11 @@
       <p class="eyebrow" data-i18n="eyebrow">SkillWall</p>
       <h1 data-i18n="title">AI Skill &amp; MCP Güvenlik Kapısı</h1>
       <p class="subtitle" data-i18n="subtitle">Kurmadan önce görünmez Unicode, prompt injection ve sır sızdırmayı yakala.</p>
+      <div class="pill-row">
+        <span class="pill" data-i18n="pill_zerotrust">Zero Trust</span>
+        <span class="pill" data-i18n="pill_stages">6 Aşama</span>
+        <span class="pill" data-i18n="pill_passive">Pasif Analiz</span>
+      </div>
     </header>
 
     <section id="tg-notice" class="card notice" hidden>
@@ -27,11 +32,11 @@
     <section class="card">
       <h2 class="section-title" data-i18n="demos_title">Hazır test senaryoları</h2>
       <div class="demo-grid">
-        <button id="demo-clean" type="button" class="btn demo" data-i18n="demo_clean">Temiz Skill (ALLOW)</button>
-        <button id="demo-warn" type="button" class="btn demo" data-i18n="demo_warn">İzin Dışı Adres (WARN)</button>
-        <button id="demo-unicode" type="button" class="btn demo" data-i18n="demo_unicode">Görünmez Unicode (BLOCK)</button>
-        <button id="demo-exfil" type="button" class="btn demo" data-i18n="demo_exfil">.env + curl | sh (BLOCK)</button>
-        <button id="demo-mcp" type="button" class="btn demo" data-i18n="demo_mcp">Zehirli MCP (BLOCK)</button>
+        <button id="demo-clean" type="button" class="btn demo demo-allow" data-i18n="demo_clean">Temiz Skill (ALLOW)</button>
+        <button id="demo-warn" type="button" class="btn demo demo-warn" data-i18n="demo_warn">İzin Dışı Adres (WARN)</button>
+        <button id="demo-unicode" type="button" class="btn demo demo-block" data-i18n="demo_unicode">Görünmez Unicode (BLOCK)</button>
+        <button id="demo-exfil" type="button" class="btn demo demo-block" data-i18n="demo_exfil">.env + curl | sh (BLOCK)</button>
+        <button id="demo-mcp" type="button" class="btn demo demo-block demo-wide" data-i18n="demo_mcp">Zehirli MCP (BLOCK)</button>
       </div>
     </section>
 

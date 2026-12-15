@@ -15,6 +15,9 @@ const TEXT = {
     eyebrow: 'SkillWall · tgcloud',
     title: 'AI Skill ve MCP Güvenlik Kapısı',
     subtitle: 'Kurmadan önce görünmez Unicode, prompt injection ve sır sızdırmayı yakala.',
+    pill_zerotrust: 'Zero Trust',
+    pill_stages: '6 Aşama',
+    pill_passive: 'Pasif Analiz',
     telegram_only: 'Bu panel yalnızca Telegram Mini App içinden çalışır. Kimliğini Telegram imzalar.',
     demos_title: 'Hazır test senaryoları',
     demo_clean: 'Temiz Skill (ALLOW)',
@@ -48,6 +51,9 @@ const TEXT = {
     eyebrow: 'SkillWall · tgcloud',
     title: 'AI Skill & MCP Pre-Install Gate',
     subtitle: 'Catch invisible Unicode, prompt injection, and secret exfiltration before install.',
+    pill_zerotrust: 'Zero Trust',
+    pill_stages: '6 Stages',
+    pill_passive: 'Passive Scan',
     telegram_only: 'This panel works inside Telegram Mini App only. Telegram signs your identity.',
     demos_title: 'Quick demo scenarios',
     demo_clean: 'Clean Skill (ALLOW)',
@@ -167,8 +173,10 @@ function formatPlace(f) {
 }
 
 function renderResult(r) {
-  const verdict = String(r.decision || 'warn').toLowerCase();
+  const rawVerdict = String(r.decision || 'warn').toLowerCase();
+  const verdict = rawVerdict === 'allow' || rawVerdict === 'warn' || rawVerdict === 'block' ? rawVerdict : 'warn';
   const score = Math.max(0, Math.min(100, Number(r.riskScore || 0)));
+  $('result').className = 'card result-' + verdict;
   const badge = $('decision-badge');
   badge.textContent = r.decision;
   badge.className = `badge badge-${verdict}`;
@@ -271,6 +279,7 @@ function callServerless(name, input) {
 async function onSubmit(e) {
   e.preventDefault();
   showError('');
+  $('result').className = 'card';
   $('result').hidden = true;
 
   if (!inTelegram) return showError(t('err_telegram'));
@@ -318,6 +327,7 @@ function init() {
   $('inspect-form').addEventListener('submit', onSubmit);
   $('clear-btn').addEventListener('click', () => {
     showError('');
+    $('result').className = 'card';
     $('result').hidden = true;
     $('file-input').value = '';
     $('name-input').value = 'SKILL.md';
