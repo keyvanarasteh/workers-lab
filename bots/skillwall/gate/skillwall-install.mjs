@@ -4,12 +4,13 @@
 //   node skillwall-install.mjs <file> <target-folder>
 //
 // Sends the file to POST <SKILLWALL_URL>/m/skillwall/inspect with "Authorization: Bearer <SKILLWALL_API_KEY>"
-// and copies it into <target-folder> only when SkillWall allows it:
-//   ALLOW -> copy          WARN -> show findings, ask "install anyway?"          BLOCK (403) -> refuse
-// Fail-closed: a network error, timeout, 401, 429, 5xx or an unreadable answer never copies the file.
+// and writes exactly the scanned bytes into <target-folder> only when SkillWall allows it:
+//   ALLOW -> write         WARN -> show findings, ask "install anyway?"          BLOCK (403) -> refuse
+// Fail-closed: a network error, timeout, 401, 429, 5xx or an unreadable answer never writes the file.
 // The URL and the key come only from environment variables; nothing secret is written in this file.
 
-import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
@@ -66,11 +67,11 @@ export async function run(argv, deps = {}) {
   const {
     env = process.env,
     fetch: doFetch = globalThis.fetch,
-    read = (p) => readFile(p, 'utf8'),
-    install = async (src, dir) => {
+    read = (p) => readFile(p),
+    install = async (bytes, name, dir) => {
       await mkdir(dir, { recursive: true });
-      const dest = join(dir, basename(src));
-      await copyFile(src, dest);
+      const dest = join(dir, name);
+      await writeFile(dest, bytes);
       return dest;
     },
     ask = askYesNo,
@@ -94,24 +95,37 @@ export async function run(argv, deps = {}) {
     return EXIT.ERROR;
   }
 
-  let content;
+  let raw;
   try {
-    content = await read(file);
+    raw = await read(file);
   } catch (e) {
     error(`Cannot read ${file}: ${e?.code ?? e?.message ?? e}. Nothing installed.`);
     return EXIT.ERROR;
   }
-  if (Buffer.byteLength(content, 'utf8') > MAX_BYTES) {
+  const bytes = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+  if (bytes.length > MAX_BYTES) {
     error(`${file} is larger than ${MAX_BYTES / 1024} KB; SkillWall would refuse it. Nothing installed.`);
     return EXIT.REFUSED;
   }
+
+  let content;
+  try {
+    // ignoreBOM keeps a leading BOM, so the scanned text matches the written bytes exactly.
+    content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    error(`${file} is not valid UTF-8. Nothing installed.`);
+    return EXIT.REFUSED;
+  }
+
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const name = basename(file);
 
   let res;
   try {
     res = await doFetch(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ name: basename(file), kind: kindOf(file), content }),
+      body: JSON.stringify({ name, kind: kindOf(file), content }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (e) {
@@ -146,7 +160,7 @@ export async function run(argv, deps = {}) {
     return EXIT.ERROR;
   }
 
-  const head = `SkillWall: ${decision}  risk ${body.riskScore ?? '?'}  ${basename(file)}  (#${body.id ?? '-'})`;
+  const head = `SkillWall: ${decision}  risk ${body.riskScore ?? '?'}  ${name}  sha256 ${sha256.slice(0, 12)}  (#${body.id ?? '-'})`;
   if (decision === 'BLOCK') {
     error(head);
     for (const l of formatFindings(body.findings)) error(l);
@@ -163,11 +177,11 @@ export async function run(argv, deps = {}) {
   }
 
   try {
-    const dest = await install(file, target);
-    log(`Installed: ${dest}`);
+    const dest = await install(bytes, name, target);
+    log(`Installed: ${dest} (sha256 ${sha256})`);
     return EXIT.INSTALLED;
   } catch (e) {
-    error(`Copy failed: ${e?.code ?? e?.message ?? e}`);
+    error(`Write failed: ${e?.code ?? e?.message ?? e}`);
     return EXIT.ERROR;
   }
 }

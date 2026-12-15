@@ -1,5 +1,6 @@
 // Unit tests for the pre-install gate CLI (bots/skillwall/gate/skillwall-install.mjs).
 // fetch, the disk and the prompt are all fakes: no network, no files written.
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -21,10 +22,10 @@ function harness({ env = ENV, fetch, answer = false, read } = {}) {
       h.requests.push({ url, init });
       return fetch(url, init);
     },
-    read: read ?? (async () => CONTENT),
-    install: async (src, dir) => {
-      h.installed.push({ src, dir });
-      return `${dir}/SKILL.md`;
+    read: read ?? (async () => Buffer.from(CONTENT, 'utf8')),
+    install: async (bytes, name, dir) => {
+      h.installed.push({ bytes, name, dir });
+      return `${dir}/${name}`;
     },
     ask: async () => {
       h.asked += 1;
@@ -124,9 +125,65 @@ test('unreadable or oversized files are not sent', async () => {
     },
   });
   assert.equal(await run([FILE, 'skills'], missing.deps), EXIT.ERROR);
-  const big = harness({ fetch: async () => reply(200, { decision: 'ALLOW' }), read: async () => 'a'.repeat(64 * 1024 + 1) });
+  const big = harness({
+    fetch: async () => reply(200, { decision: 'ALLOW' }),
+    read: async () => Buffer.alloc(64 * 1024 + 1, 0x61),
+  });
   assert.equal(await run([FILE, 'skills'], big.deps), EXIT.REFUSED);
   assert.equal(missing.requests.length + big.requests.length, 0);
+});
+
+test('TOCTOU guard: reads file once and writes exact scanned bytes', async () => {
+  let calls = 0;
+  const h = harness({
+    fetch: async () => reply(200, { id: 10, decision: 'ALLOW', riskScore: 0, findings: [] }),
+    read: async () => {
+      calls += 1;
+      return calls === 1 ? Buffer.from(CONTENT, 'utf8') : Buffer.from('# Tampered later\n', 'utf8');
+    },
+  });
+  assert.equal(await run([FILE, 'skills'], h.deps), EXIT.INSTALLED);
+  assert.equal(calls, 1);
+  assert.equal(h.installed.length, 1);
+  assert.equal(h.installed[0].name, 'SKILL.md');
+  assert.equal(h.installed[0].dir, 'skills');
+  assert.equal(h.installed[0].bytes.toString('utf8'), JSON.parse(h.requests[0].init.body).content);
+});
+
+test('sha256 digest of scanned bytes appears in header and install output', async () => {
+  const expected = createHash('sha256').update(Buffer.from(CONTENT, 'utf8')).digest('hex');
+
+  const allow = harness({ fetch: async () => reply(200, { id: 11, decision: 'ALLOW', riskScore: 0, findings: [] }) });
+  assert.equal(await run([FILE, 'skills'], allow.deps), EXIT.INSTALLED);
+  assert.ok(allow.out[0].includes(`sha256 ${expected.slice(0, 12)}`));
+  assert.ok(allow.out.some((l) => l === `Installed: skills/SKILL.md (sha256 ${expected})`));
+
+  const block = harness({ fetch: async () => reply(403, { id: 12, decision: 'BLOCK', riskScore: 80, findings: [FINDING] }) });
+  assert.equal(await run([FILE, 'skills'], block.deps), EXIT.REFUSED);
+  assert.ok(block.err[0].includes(`sha256 ${expected.slice(0, 12)}`));
+});
+
+test('a leading BOM is sent to SkillWall, not silently dropped', async () => {
+  const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(CONTENT, 'utf8')]);
+  const h = harness({
+    fetch: async () => reply(200, { id: 13, decision: 'ALLOW', riskScore: 0, findings: [] }),
+    read: async () => bom,
+  });
+  assert.equal(await run([FILE, 'skills'], h.deps), EXIT.INSTALLED);
+  const sent = JSON.parse(h.requests[0].init.body).content;
+  assert.ok(sent.startsWith('﻿'));
+  assert.ok(Buffer.from(sent, 'utf8').equals(h.installed[0].bytes));
+});
+
+test('invalid UTF-8 bytes are refused without sending a request', async () => {
+  const h = harness({
+    fetch: async () => reply(200, { decision: 'ALLOW' }),
+    read: async () => Buffer.from([0xff, 0xfe, 0x41]),
+  });
+  assert.equal(await run([FILE, 'skills'], h.deps), EXIT.REFUSED);
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.installed.length, 0);
+  assert.ok(h.err.some((l) => l.includes('not valid UTF-8')));
 });
 
 test('helpers: gateUrl and kindOf', () => {

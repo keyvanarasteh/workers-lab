@@ -78,11 +78,13 @@ A dependency-free Node 18+ script that puts the HTTP gate in front of a real ins
 
 | SkillWall Answer | What the CLI Does | Exit Code |
 |---|---|---|
-| `200 ALLOW` | Copies the file into the target folder. | `0` |
+| `200 ALLOW` | Writes the exact scanned bytes into the target folder (no second read). | `0` |
 | `200 WARN` | Prints the findings and asks `Install anyway? (y/N)`; with no terminal (CI) it refuses. | `0` / `1` |
 | `403 BLOCK` | Refuses, prints each finding code with its line or place. | `1` |
 | `400` / `413` | Refuses (invalid or over 64 KB). | `1` |
 | Network error, timeout, `401`, `429`, `5xx`, unexpected answer | **Fail-closed:** nothing is copied. | `2` |
+
+The `sha256` printed in the output proves that the installed file matches the exact bytes scanned by SkillWall.
 
 The URL and key come **only** from environment variables (never from the code or the command line). `SKILLWALL_URL` must be `https://` (plain `http://` is accepted only for `localhost`), so the key never travels in clear text.
 
