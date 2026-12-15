@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="tg-bot" content="">
+  <meta name="tg-bot-id" content="">
+  <title>AuthDiff</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <p class="eyebrow">MYO062 · WPT-20 · passive · scope-first</p>
+    <h1>AuthDiff</h1>
+    <p class="muted">Cross-role authorization tester — Role × Endpoint heatmap</p>
+    <span id="status" class="pill">Connecting…</span>
+  </header>
+
+  <nav>
+    <button type="button" data-tab="runs" class="active">Runs</button>
+    <button type="button" data-tab="heatmap">Heatmap</button>
+    <button type="button" data-tab="scope">Scope &amp; refusals</button>
+    <button type="button" data-tab="upload">Upload</button>
+  </nav>
+
+  <section id="tab-runs">
+    <ul id="runs" class="list"></ul>
+  </section>
+
+  <section id="tab-heatmap" hidden>
+    <p id="run-title" class="muted">Pick a run.</p>
+    <div class="scroll"><table id="matrix"></table></div>
+    <p class="legend"><span class="v red">bypass</span> <span class="v amber">leak / likely</span> <span class="v green">enforced</span> <span class="v grey">public / baseline / inconclusive</span></p>
+    <div id="drawer" hidden>
+      <h2 id="drawer-title"></h2>
+      <dl id="drawer-evidence"></dl>
+      <p id="drawer-repro" class="muted"></p>
+      <div class="row">
+        <button type="button" data-triage="confirmed">Confirm</button>
+        <button type="button" data-triage="false_positive">False positive</button>
+        <button type="button" data-triage="public">Public</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-scope" hidden>
+    <h2>Scope</h2>
+    <ul id="scope" class="list"></ul>
+    <h2>Last refusals</h2>
+    <ul id="refusals" class="list"></ul>
+  </section>
+
+  <section id="tab-upload" hidden>
+    <p class="muted">Paste a batch written by <code>authdiff-agent.mjs --out run.json</code>. It is validated exactly like the signed route: empty scope or one out-of-scope host refuses the whole batch.</p>
+    <textarea id="batch" rows="10" spellcheck="false" placeholder='{"version":1,...}'></textarea>
+    <button type="button" id="send">Analyse</button>
+    <p id="upload-result" class="muted"></p>
+  </section>
+</body>
+</html>
