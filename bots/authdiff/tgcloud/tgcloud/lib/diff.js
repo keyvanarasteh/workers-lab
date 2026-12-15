@@ -52,6 +52,13 @@ function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
+/** OPTIONS answering 200/204 is a normal CORS preflight; it only counts as a bypass when it returned real data. */
+export function probeShowsData(p) {
+  if (!isOk(p)) return false;
+  if (p.method === 'OPTIONS') return p.body_len > 0 && p.json_keys.length > 0;
+  return true;
+}
+
 export function lenClose(a, b) {
   return Math.abs(a - b) <= 0.1 * Math.max(a, b, 1);
 }
@@ -138,7 +145,7 @@ export function diff(batch) {
         lenClose(r.body_len, baseline.body_len)
       ) {
         verdict = 'BOLA_LIKELY';
-      } else if (isOk(r) && r.sensitive_keys.length > 0) {
+      } else if (isOk(r) && r.sensitive_keys.length > 0 && r.self !== true) {
         verdict = 'FIELD_LEAK';
       } else if (isDenied(r)) {
         verdict = 'ENFORCED';
@@ -215,7 +222,7 @@ export function diff(batch) {
     const probes = probesByBaseReq.get(cell.req)?.get(cell.role);
     if (!probes) continue;
 
-    const okProbe = probes.find((p) => isOk(p));
+    const okProbe = probes.find((p) => probeShowsData(p));
     if (!okProbe) continue;
 
     cell.verdict = 'VERB_BYPASS';

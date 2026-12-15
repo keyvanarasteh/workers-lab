@@ -43,6 +43,7 @@ function makeRec(overrides = {}) {
     owner: 'user_a',
     admin_only: false,
     public: false,
+    self: false,
     role: 'user_b',
     status: 200,
     body_len: 500,
@@ -186,3 +187,28 @@ test('tgcloud batch: TOO_LARGE, BAD_JSON, BAD_VERSION, BAD_SCHEMA, TOKEN_LIKE, S
   assert.equal(valid.ok, true);
   assert.equal(valid.targetHost, 'api.lab.local:8080');
 });
+
+// --- Shared fixtures (same file is run by workers/tests/authdiff.test.ts) ---
+
+const { readFileSync } = await import('node:fs');
+const shared = JSON.parse(readFileSync(new URL('./fixtures/cases.json', import.meta.url), 'utf8'));
+
+for (const tc of shared.diffCases) {
+  test(`shared diff: ${tc.name}`, () => {
+    const records = tc.records.map((r) => ({ ...shared.recordDefaults, ...r }));
+    const result = diff(makeBatch(records));
+    const got = Object.fromEntries(result.cells.map((c) => [`${c.req}/${c.role}`, c.verdict]));
+    assert.deepEqual(got, tc.expect);
+    assert.deepEqual(result.findings.map((f) => f.verdict).sort(), [...tc.findings].sort());
+  });
+}
+
+for (const tc of shared.batchCases) {
+  test(`shared batch: ${tc.name}`, () => {
+    const rec = { ...shared.recordDefaults, req: 'r1', role: 'user_a', url: tc.url };
+    if (tc.self !== undefined) rec.self = tc.self;
+    if (tc.owner !== undefined) rec.owner = tc.owner;
+    const result = validateRawBatch(JSON.stringify(makeBatch([rec])), tc.scope);
+    assert.equal(result.ok ? null : result.code, tc.code);
+  });
+}

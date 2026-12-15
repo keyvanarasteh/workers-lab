@@ -1,0 +1,138 @@
+{
+  "comment": "Shared fixtures: workers/tests/authdiff.test.ts and tgcloud/tests/bot.test.mjs both run every case, so the two halves cannot drift apart.",
+  "recordDefaults": {
+    "method": "GET",
+    "url": "http://192.168.56.10:3000/rest/basket/1",
+    "path_template": "/rest/basket/{id}",
+    "owner": null,
+    "admin_only": false,
+    "public": false,
+    "self": false,
+    "status": 200,
+    "body_len": 500,
+    "json_keys": ["data.id", "data.UserId", "data.Products[].name"],
+    "body_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "denied_hint": false,
+    "sensitive_keys": []
+  },
+  "diffCases": [
+    {
+      "name": "BOLA_CONFIRMED: user_b gets user_a's basket with the same hash",
+      "records": [
+        { "req": "b1", "role": "user_a", "owner": "user_a" },
+        { "req": "b1", "role": "user_b", "owner": "user_a" },
+        { "req": "b1", "role": "anon", "owner": "user_a", "status": 401, "body_len": 30, "json_keys": ["error"], "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }
+      ],
+      "expect": { "b1/user_a": "BASELINE", "b1/user_b": "BOLA_CONFIRMED", "b1/anon": "ENFORCED" },
+      "findings": ["BOLA_CONFIRMED"]
+    },
+    {
+      "name": "BOLA_LIKELY: different hash, same shape and length",
+      "records": [
+        { "req": "o1", "role": "user_a", "owner": "user_a", "body_len": 1000 },
+        { "req": "o1", "role": "user_b", "owner": "user_a", "body_len": 960, "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+      ],
+      "expect": { "o1/user_a": "BASELINE", "o1/user_b": "BOLA_LIKELY" },
+      "findings": ["BOLA_LIKELY"]
+    },
+    {
+      "name": "BFLA: user reaches an admin-only list",
+      "records": [
+        { "req": "u", "path_template": "/api/Users", "url": "http://192.168.56.10:3000/api/Users", "admin_only": true, "role": "admin" },
+        { "req": "u", "path_template": "/api/Users", "url": "http://192.168.56.10:3000/api/Users", "admin_only": true, "role": "user_a" },
+        { "req": "u", "path_template": "/api/Users", "url": "http://192.168.56.10:3000/api/Users", "admin_only": true, "role": "anon", "status": 403 }
+      ],
+      "expect": { "u/admin": "BASELINE", "u/user_a": "BFLA", "u/anon": "ENFORCED" },
+      "findings": ["BFLA"]
+    },
+    {
+      "name": "Soft deny: 200 with denied_hint counts as ENFORCED",
+      "records": [
+        { "req": "s", "role": "user_a", "owner": "user_a" },
+        { "req": "s", "role": "user_b", "owner": "user_a", "denied_hint": true, "body_len": 40, "json_keys": ["error"], "body_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" }
+      ],
+      "expect": { "s/user_a": "BASELINE", "s/user_b": "ENFORCED" },
+      "findings": []
+    },
+    {
+      "name": "Self endpoint: own email is not a FIELD_LEAK",
+      "records": [
+        { "req": "me", "path_template": "/rest/user/whoami", "url": "http://192.168.56.10:3000/rest/user/whoami", "self": true, "role": "user_a", "json_keys": ["user.email"], "sensitive_keys": ["email"] },
+        { "req": "me", "path_template": "/rest/user/whoami", "url": "http://192.168.56.10:3000/rest/user/whoami", "self": true, "role": "user_b", "json_keys": ["user.email"], "sensitive_keys": ["email"], "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+      ],
+      "expect": { "me/user_a": "INCONCLUSIVE", "me/user_b": "INCONCLUSIVE" },
+      "findings": []
+    },
+    {
+      "name": "FIELD_LEAK: a shared list exposes passwordHash",
+      "records": [
+        { "req": "fb", "path_template": "/api/Feedbacks", "url": "http://192.168.56.10:3000/api/Feedbacks", "role": "user_a", "json_keys": ["data[].comment", "data[].UserId", "data[].passwordHash"], "sensitive_keys": ["passwordHash"] }
+      ],
+      "expect": { "fb/user_a": "FIELD_LEAK" },
+      "findings": ["FIELD_LEAK"]
+    },
+    {
+      "name": "VERB_BYPASS: GET 403 but method override returns data",
+      "records": [
+        { "req": "c", "role": "user_a", "owner": "user_a" },
+        { "req": "c", "role": "user_b", "owner": "user_a", "status": 403, "body_len": 30, "json_keys": ["error"], "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" },
+        { "req": "c:override", "method": "POST", "role": "user_b", "owner": "user_a", "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+      ],
+      "expect": { "c/user_a": "BASELINE", "c/user_b": "VERB_BYPASS" },
+      "findings": ["VERB_BYPASS"]
+    },
+    {
+      "name": "OPTIONS 204 with no body is a normal preflight, not a bypass",
+      "records": [
+        { "req": "p", "role": "user_a", "owner": "user_a" },
+        { "req": "p", "role": "user_b", "owner": "user_a", "status": 403, "body_len": 30, "json_keys": ["error"], "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" },
+        { "req": "p:options", "method": "OPTIONS", "role": "user_b", "owner": "user_a", "status": 204, "body_len": 0, "json_keys": [], "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+      ],
+      "expect": { "p/user_a": "BASELINE", "p/user_b": "ENFORCED" },
+      "findings": []
+    },
+    {
+      "name": "OPTIONS that returns the object is a bypass",
+      "records": [
+        { "req": "q", "role": "user_a", "owner": "user_a" },
+        { "req": "q", "role": "user_b", "owner": "user_a", "status": 403, "body_len": 30, "json_keys": ["error"], "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" },
+        { "req": "q:options", "method": "OPTIONS", "role": "user_b", "owner": "user_a" }
+      ],
+      "expect": { "q/user_a": "BASELINE", "q/user_b": "VERB_BYPASS" },
+      "findings": ["VERB_BYPASS"]
+    },
+    {
+      "name": "HEAD 200 with empty body never creates a BOLA cell",
+      "records": [
+        { "req": "h", "role": "user_a", "owner": "user_a" },
+        { "req": "h", "role": "user_b", "owner": "user_a", "status": 403, "body_len": 30, "json_keys": ["error"], "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" },
+        { "req": "h:head", "method": "HEAD", "role": "user_a", "owner": "user_a", "body_len": 0, "json_keys": [], "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+        { "req": "h:head", "method": "HEAD", "role": "user_b", "owner": "user_a", "status": 403, "body_len": 0, "json_keys": [], "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+      ],
+      "expect": { "h/user_a": "BASELINE", "h/user_b": "ENFORCED" },
+      "findings": []
+    },
+    {
+      "name": "PUBLIC and INCONCLUSIVE (5xx, timeout, missing baseline)",
+      "records": [
+        { "req": "pr", "path_template": "/api/Products", "url": "http://192.168.56.10:3000/api/Products", "public": true, "role": "anon" },
+        { "req": "e", "role": "user_b", "owner": "user_a", "status": 500 },
+        { "req": "t", "role": "user_b", "owner": "user_a", "status": 0, "body_len": 0, "json_keys": [] },
+        { "req": "m", "role": "user_b", "owner": "user_a" }
+      ],
+      "expect": { "pr/anon": "PUBLIC", "e/user_b": "INCONCLUSIVE", "t/user_b": "INCONCLUSIVE", "m/user_b": "INCONCLUSIVE" },
+      "findings": []
+    }
+  ],
+  "batchCases": [
+    { "name": "a long ordinary URL is accepted", "scope": ["lab.local"], "url": "http://lab.local/api/v1/organizations/members/permissions", "code": null },
+    { "name": "a long harmless path with dashes is accepted", "scope": ["192.168.56.10:3000"], "url": "http://192.168.56.10:3000/rest/products/reviews-for-a-long-product-name-here", "code": null },
+    { "name": "a secret-looking path segment is rejected", "scope": ["lab.local"], "url": "http://lab.local/files/Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9v", "code": "TOKEN_LIKE" },
+    { "name": "a JWT in a query value is rejected", "scope": ["lab.local"], "url": "http://lab.local/api/x?q=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc", "code": "TOKEN_LIKE" },
+    { "name": "a sensitive query parameter name is rejected", "scope": ["lab.local"], "url": "http://lab.local/api/x?token=1", "code": "TOKEN_LIKE" },
+    { "name": "empty scope fails closed", "scope": [], "url": "http://lab.local/api/x", "code": "SCOPE_EMPTY" },
+    { "name": "a host outside scope is rejected", "scope": ["lab.local"], "url": "http://evil.example/api/x", "code": "OUT_OF_SCOPE" },
+    { "name": "wildcard scope covers subdomains", "scope": ["*.lab.local"], "url": "http://shop.lab.local/api/x", "code": null },
+    { "name": "self with an owner is a schema error", "scope": ["lab.local"], "url": "http://lab.local/api/x", "self": true, "owner": "user_a", "code": "BAD_SCHEMA" }
+  ]
+}

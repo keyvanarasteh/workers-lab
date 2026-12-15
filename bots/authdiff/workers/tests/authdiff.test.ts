@@ -8,6 +8,10 @@ import {
   type BatchRecord,
 } from '../batch';
 import { diff } from '../diff';
+// @ts-expect-error the root typecheck has no Node types; the test runner is Node
+import { readFileSync } from 'node:fs';
+// @ts-expect-error the root typecheck has no Node types; the test runner is Node
+import { join } from 'node:path';
 
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
@@ -23,6 +27,7 @@ function makeRec(overrides: Partial<BatchRecord> = {}): BatchRecord {
     owner: 'user_a',
     admin_only: false,
     public: false,
+    self: false,
     role: 'user_b',
     status: 200,
     body_len: 500,
@@ -448,3 +453,40 @@ test('batch: SCOPE_EMPTY and OUT_OF_SCOPE (one bad record rejects whole batch)',
   assert.equal(rPort.ok, false);
   if (!rPort.ok) assert.equal(rPort.code, 'OUT_OF_SCOPE');
 });
+
+// --- Shared fixtures (same file is run by tgcloud/tests/bot.test.mjs) ---
+
+interface SharedCases {
+  recordDefaults: Omit<BatchRecord, 'req' | 'role'>;
+  diffCases: { name: string; records: (Partial<BatchRecord> & { req: string; role: string })[]; expect: Record<string, string>; findings: string[] }[];
+  batchCases: { name: string; scope: string[]; url: string; code: string | null; self?: boolean; owner?: string }[];
+}
+
+const shared = JSON.parse(
+  readFileSync(join(process.cwd(), 'bots/authdiff/tgcloud/tests/fixtures/cases.json'), 'utf8'),
+) as SharedCases;
+
+for (const tc of shared.diffCases) {
+  test(`shared diff: ${tc.name}`, () => {
+    const records = tc.records.map((r) => ({ ...shared.recordDefaults, ...r }) as BatchRecord);
+    const result = diff(makeBatch(records));
+    const got = Object.fromEntries(result.cells.map((c) => [`${c.req}/${c.role}`, c.verdict]));
+    assert.deepEqual(got, tc.expect);
+    assert.deepEqual(result.findings.map((f) => f.verdict).sort(), [...tc.findings].sort());
+  });
+}
+
+for (const tc of shared.batchCases) {
+  test(`shared batch: ${tc.name}`, () => {
+    const rec = {
+      ...shared.recordDefaults,
+      req: 'r1',
+      role: 'user_a',
+      url: tc.url,
+      ...(tc.self !== undefined ? { self: tc.self } : {}),
+      ...(tc.owner !== undefined ? { owner: tc.owner } : {}),
+    };
+    const result = validateRawBatch(JSON.stringify(makeBatch([rec as BatchRecord])), tc.scope);
+    assert.equal(result.ok ? null : result.code, tc.code);
+  });
+}

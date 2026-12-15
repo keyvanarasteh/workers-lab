@@ -13,6 +13,9 @@ export const ROLE_RE = /^[a-z][a-z0-9_]{0,15}$/;
 export const SHA256_RE = /^[a-f0-9]{64}$/;
 export const JWT_RE = /eyJ[\w-]{8,}\.[\w-]{8,}\./;
 export const LONG_SECRET_RE = /[A-Za-z0-9+/_=-]{40,}/;
+/** For `url` and `path_template`: test each path segment / query part on its own, so long ordinary paths pass. */
+export const SEGMENT_SECRET_RE = /[A-Za-z0-9+_=-]{40,}/;
+const URLISH_FIELDS = new Set(['url', 'path_template']);
 export const SENSITIVE_QUERY_PARAM_RE = /(token|key|secret|session|auth|password|sig)/i;
 
 const SCOPE_RE =
@@ -35,6 +38,8 @@ export interface BatchRecord {
   owner: string | null;
   admin_only: boolean;
   public: boolean;
+  /** the response is the caller's own data (e.g. /whoami): never BOLA or FIELD_LEAK */
+  self: boolean;
   role: string;
   status: number;
   body_len: number;
@@ -190,6 +195,12 @@ export function isHostInScope(urlHost: string, scopeHosts: readonly string[]): b
   return false;
 }
 
+/** A URL or path template is token-like if it holds a JWT, or one path segment / query part looks like a secret. */
+export function urlLooksTokenLike(value: string): boolean {
+  if (JWT_RE.test(value)) return true;
+  return value.split(/[/?&#]/).some((part) => SEGMENT_SECRET_RE.test(part));
+}
+
 function hasTokenLikeString(value: unknown, skipShaKey = false): boolean {
   if (typeof value === 'string') {
     return JWT_RE.test(value) || LONG_SECRET_RE.test(value);
@@ -203,6 +214,10 @@ function hasTokenLikeString(value: unknown, skipShaKey = false): boolean {
   if (isPlainObject(value)) {
     for (const [k, v] of Object.entries(value)) {
       if (skipShaKey && k === 'body_sha256') continue;
+      if (URLISH_FIELDS.has(k) && typeof v === 'string') {
+        if (urlLooksTokenLike(v)) return true;
+        continue;
+      }
       if (hasTokenLikeString(v, skipShaKey)) return true;
     }
   }
@@ -309,6 +324,10 @@ export function validateParsedBatch(parsed: unknown, scopeHosts: readonly string
     const isPublic = rec.public === undefined ? false : rec.public;
     if (typeof isPublic !== 'boolean') return fail('BAD_SCHEMA', 'Invalid record.public.');
 
+    const isSelf = rec.self === undefined ? false : rec.self;
+    if (typeof isSelf !== 'boolean') return fail('BAD_SCHEMA', 'Invalid record.self.');
+    if (isSelf && owner !== null) return fail('BAD_SCHEMA', 'A self request cannot have an owner.');
+
     if (typeof rec.role !== 'string' || !roleSet.has(rec.role)) {
       return fail('BAD_SCHEMA', 'record.role must be in roles.');
     }
@@ -349,6 +368,7 @@ export function validateParsedBatch(parsed: unknown, scopeHosts: readonly string
       owner,
       admin_only,
       public: isPublic,
+      self: isSelf,
       role: rec.role,
       status: rec.status,
       body_len: rec.body_len,
