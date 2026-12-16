@@ -1,0 +1,39 @@
+{
+  "id": "WPT-02",
+  "slug": "oob-canary-catcher",
+  "name": "OOB Canary Catcher",
+  "course": "MYO062",
+  "author": {
+    "name": "Mevlit Kaan Öztürk",
+    "github": "kkaanozturk"
+  },
+  "summary": "Scope-gated Out-of-Band (OOB) interaction catcher and decoy canary token manager for authorized pentest labs, with forensic metadata in D1, Queue alerts, and Mini App dashboard.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "endpoints",
+    "kv",
+    "d1",
+    "queues",
+    "callbacks",
+    "cron",
+    "miniapp"
+  ],
+  "commands": [
+    "scope",
+    "mint",
+    "canary",
+    "hits",
+    "revoke",
+    "audit"
+  ],
+  "dataStored": [
+    "oob_scopes table (chat_id, target, kind, created_at) — cleared by /forget",
+    "oob_tokens table (token_id, chat_id, kind, label, scope_target, active, hit_count, created_at, expires_at) — cleared by /forget and nightly cleanup",
+    "oob_hits table (token_id, chat_id, method, path, ip_hash, user_agent, headers_json, body_preview, created_at) — cleared by /forget and 7d retention cleanup",
+    "oob_audit_log table (actor_id, action, target, detail, created_at) — cleared by /forget",
+    "CACHE KV keys oob:tok:<token_id> (short-lived active token metadata hint, 24h TTL)"
+  ]
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OOB Canary Catcher — MYO062</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: var(--tg-theme-bg-color, #111827); color: var(--tg-theme-text-color, #f3f4f6); }
+    h1 { font-size: 1.2rem; margin: 0 0 8px; }
+    h2 { font-size: 1rem; margin: 16px 0 8px; opacity: 0.9; }
+    .card { background: rgba(255,255,255,0.06); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+    .muted { opacity: 0.7; font-size: 0.85rem; }
+    code { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>OOB Canary Catcher (WPT-02)</h1>
+  <p class="muted">Scope-gated passive OOB callback &amp; canary token dashboard (admin only).</p>
+  <button id="refreshBtn" type="button">Refresh Dashboard</button>
+  <div id="status" class="muted" style="margin-top:8px;">Loading...</div>
+  <h2>Authorized Scope</h2>
+  <div id="scopes" class="card"></div>
+  <h2>Active Tokens &amp; Canaries</h2>
+  <div id="tokens" class="card"></div>
+  <h2>Captured Interactions</h2>
+  <div id="hits" class="card"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
