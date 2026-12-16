@@ -33,7 +33,7 @@
     ]
   },
   "triggers": {
-    "crons": ["0 3 * * *"]
+    "crons": ["0 3 * * *", "0 */6 * * *"]
   },
   "vars": {
     "PUBLIC_URL": "https://REPLACE_WITH_WORKER_URL",

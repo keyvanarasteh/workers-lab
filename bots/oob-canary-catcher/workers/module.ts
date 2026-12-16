@@ -1,6 +1,7 @@
 import {
   BotApi, defineEndpoint, defineModule, escapeHtml, guarded, hex, hmacSha256, inlineKeyboard,
-  isGlobalAdmin, json, list, log, nowSec, ownerOnly, problem, TelegramError, UserError,
+  isGlobalAdmin, json, list, log, nowSec, ownerOnly, problem, readJson, safeEqual, sha256Hex,
+  TelegramError, UserError,
   type BotContext, type EndpointContext, type Env, type TaskContext,
 } from '@workers-lab/engine';
 import { en, tr } from './locales';
@@ -12,6 +13,8 @@ import {
 const TOKEN_TTL_SEC = 7 * 86_400;
 const MAX_HITS_PER_TOKEN = 200;
 const MAX_ALERT_ATTEMPTS = 3;
+const DEDUP_WINDOW_SEC = 15;
+const BRIDGE_CHAT_NAMESPACE = -900_000_000;
 
 /** Per-owner mutex serializing concurrent mint, scope removal, revoke, callback capture, and /forget. */
 const ownerMutexes = new Map<number, Promise<unknown>>();
@@ -41,6 +44,7 @@ export interface OobTokenRow {
   hit_count: number;
   created_at: number;
   expires_at: number;
+  pull_key_hash?: string | null;
 }
 
 export interface OobHitRow {
@@ -142,8 +146,50 @@ async function dispatchAlert(env: Env, payload: OobAlertPayload, now: number): P
         await env.DB.prepare('UPDATE oob_hits SET alerted = 1 WHERE id = ?').bind(payload.hitId).run();
       }
     } catch (err) {
-      log('warn', 'oob-canary-catcher direct fallback alert failed', { tokenId: payload.tokenId, error: String(err) });
+      log('warn', 'oob-canary-catcher direct fallback failed; hit left alerted=0 for outbox sweep', {
+        tokenId: payload.tokenId,
+        error: String(err),
+      });
     }
+  }
+}
+
+/** Outbox recovery job: re-enqueues unalerted Workers hits (`alerted = 0`, non-bridged chats). */
+export async function sweepUnalertedHits(c: BotContext): Promise<void> {
+  const { results } = await c.env.DB
+    .prepare(
+      'SELECT h.id, h.token_id, h.chat_id, h.method, h.path, h.ip_hash, h.user_agent, t.kind, t.label, t.scope_target ' +
+      'FROM oob_hits h JOIN oob_tokens t ON t.token_id = h.token_id ' +
+      'WHERE h.alerted = 0 AND h.chat_id > 0 AND t.pull_key_hash IS NULL ' +
+      'ORDER BY h.created_at ASC LIMIT 20',
+    )
+    .all<{
+      id: number;
+      token_id: string;
+      chat_id: number;
+      method: string;
+      path: string;
+      ip_hash: string;
+      user_agent: string;
+      kind: string;
+      label: string;
+      scope_target: string;
+    }>();
+
+  for (const row of results) {
+    await c.enqueue('oob_alert', {
+      chatId: row.chat_id,
+      hitId: row.id,
+      tokenId: row.token_id,
+      kind: row.kind,
+      label: row.label,
+      scopeTarget: row.scope_target,
+      method: row.method,
+      path: row.path,
+      ipHash: row.ip_hash,
+      userAgent: row.user_agent,
+      attempt: 1,
+    } satisfies OobAlertPayload);
   }
 }
 
@@ -203,6 +249,7 @@ async function atomicMintToken(
 /**
  * Passive HTTP OOB interaction catcher mounted at `/m/oob-canary-catcher/c/:tokenId`.
  * Fail-closed: rejects malformed, unknown, inactive, expired, or out-of-scope tokens.
+ * Also serves as the public unauthenticated callback route for paired Telegram Serverless tokens.
  */
 export async function handleOobCallback(
   req: Request,
@@ -225,7 +272,6 @@ export async function handleOobCallback(
     return problem(404, 'Not found');
   }
 
-  // Read bounded request metadata & body BEFORE entering the owner write lock so slow bodies never hold the lock.
   const rawIp = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
   const hmacKey = env.TELEGRAM_WEBHOOK_SECRET || tokenId;
   const ipHash = hex(await hmacSha256(hmacKey, `${tokenId}:${rawIp}`)).slice(0, 16);
@@ -233,8 +279,6 @@ export async function handleOobCallback(
   const headersJson = JSON.stringify(sanitizeForensicHeaders(req.headers));
   const url = new URL(req.url);
   const path = `${url.pathname}${url.search}`.slice(0, 240);
-  const rawDedup = (req.headers.get('x-request-id') ?? req.headers.get('cf-ray') ?? '').trim();
-  const dedupKey = rawDedup ? rawDedup.slice(0, 64) : null;
 
   let bodyPreview = '';
   if ((req.method === 'POST' || req.method === 'PUT') && req.body) {
@@ -251,11 +295,17 @@ export async function handleOobCallback(
     }
   }
 
+  // Idempotent dedup key: explicit X-Request-Id / CF-Ray header, or deterministic 15s request fingerprint.
+  const explicitReqId = (req.headers.get('x-request-id') ?? req.headers.get('cf-ray') ?? '').trim();
+  const dedupKey = explicitReqId
+    ? `hdr:${explicitReqId.slice(0, 56)}`
+    : `fp:${hex(await hmacSha256(hmacKey, `${tokenId}:${req.method}:${path}:${ipHash}:${userAgent}:${bodyPreview}:${Math.floor(preNow / DEDUP_WINDOW_SEC)}`)).slice(0, 24)}`;
+
   const outcome = await withOwnerMutex(initialToken.chat_id, async () => {
     const now = nowSec();
     const token = await env.DB
       .prepare(
-        'SELECT token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at ' +
+        'SELECT token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at, pull_key_hash ' +
         'FROM oob_tokens WHERE token_id = ?',
       )
       .bind(tokenId)
@@ -272,38 +322,35 @@ export async function handleOobCallback(
       return { status: 403 as const };
     }
 
-    // Idempotent retry deduplication: if caller retried with the same request ID, avoid duplicate hits.
-    if (dedupKey) {
-      const existing = await env.DB
-        .prepare('SELECT id, alerted FROM oob_hits WHERE token_id = ? AND dedup_key = ?')
-        .bind(tokenId, dedupKey)
-        .first<{ id: number; alerted: number }>();
-      if (existing) {
-        return {
-          status: 200 as const,
-          now,
-          shouldAlert: existing.alerted === 0,
-          payload: {
-            chatId: token.chat_id,
-            hitId: existing.id,
-            tokenId,
-            kind: token.kind,
-            label: token.label,
-            scopeTarget: token.scope_target,
-            method: req.method,
-            path,
-            ipHash,
-            userAgent,
-          } satisfies OobAlertPayload,
-        };
-      }
+    const existing = await env.DB
+      .prepare('SELECT id, alerted FROM oob_hits WHERE token_id = ? AND dedup_key = ?')
+      .bind(tokenId, dedupKey)
+      .first<{ id: number; alerted: number }>();
+    if (existing) {
+      const isBridged = Boolean(token.pull_key_hash);
+      return {
+        status: 200 as const,
+        now,
+        shouldAlert: !isBridged && existing.alerted === 0,
+        payload: {
+          chatId: token.chat_id,
+          hitId: existing.id,
+          tokenId,
+          kind: token.kind,
+          label: token.label,
+          scopeTarget: token.scope_target,
+          method: req.method,
+          path,
+          ipHash,
+          userAgent,
+        } satisfies OobAlertPayload,
+      };
     }
 
     if (token.hit_count >= MAX_HITS_PER_TOKEN) {
       return { status: 429 as const };
     }
 
-    // Single atomic D1 transaction: re-verifies active token, expiry, hit cap, and authorizing scope row.
     const incStmt = env.DB
       .prepare(
         'UPDATE oob_tokens SET hit_count = hit_count + 1 ' +
@@ -358,10 +405,11 @@ export async function handleOobCallback(
       hitId = Number(insertRes.meta?.last_row_id ?? 0);
     }
 
+    const isBridged = Boolean(token.pull_key_hash);
     return {
       status: 200 as const,
       now,
-      shouldAlert: true,
+      shouldAlert: !isBridged,
       payload: {
         chatId: token.chat_id,
         hitId,
@@ -388,11 +436,117 @@ export async function handleOobCallback(
   return json({ ok: true, id: tokenId.slice(0, 6) });
 }
 
+/**
+ * Registers or revokes a paired Telegram Serverless token on this public Worker catcher route
+ * so external unauthenticated target callbacks (`/m/oob-canary-catcher/c/:tokenId`) are captured
+ * and pulled by Telegram Serverless.
+ */
+export async function handleBridgeRegister(req: Request, env: Env): Promise<Response> {
+  const body = await readJson<{
+    tokenId?: string;
+    ownerId?: number;
+    kind?: string;
+    label?: string;
+    scopeTarget?: string;
+    matchedScope?: string;
+    pullKeyHash?: string;
+    active?: number;
+    expiresAt?: number;
+  }>(req, 8_192);
+
+  const tokenId = String(body.tokenId ?? '').trim().toLowerCase();
+  const pullKeyHash = String(body.pullKeyHash ?? '').trim().toLowerCase();
+  if (!isValidTokenId(tokenId) || !/^[0-9a-f]{64}$/.test(pullKeyHash)) {
+    return problem(400, 'Invalid bridge token parameters');
+  }
+
+  const existing = await env.DB
+    .prepare('SELECT pull_key_hash, chat_id FROM oob_tokens WHERE token_id = ?')
+    .bind(tokenId)
+    .first<{ pull_key_hash: string | null; chat_id: number }>();
+
+  if (existing) {
+    if (!existing.pull_key_hash || !safeEqual(existing.pull_key_hash, pullKeyHash)) {
+      return problem(403, 'Invalid pull key');
+    }
+    if (body.active === 0) {
+      await env.DB.prepare('UPDATE oob_tokens SET active = 0 WHERE token_id = ?').bind(tokenId).run();
+    }
+    return json({ ok: true });
+  }
+
+  const normTarget = normalizeScopeEntry(String(body.scopeTarget ?? ''));
+  const normScope = normalizeScopeEntry(String(body.matchedScope ?? body.scopeTarget ?? ''));
+  if (!findMatchingScope(normTarget.target, [normScope.target])) {
+    return problem(400, 'Target outside matched scope');
+  }
+
+  const ownerSlot = BRIDGE_CHAT_NAMESPACE - Math.abs(Number(body.ownerId ?? 1) % 100_000_000);
+  const now = nowSec();
+  const expiresAt = Math.min(now + TOKEN_TTL_SEC, Math.max(now + 60, Number(body.expiresAt ?? now + TOKEN_TTL_SEC)));
+  const kind = CANARY_KINDS.includes(body.kind as CanaryKind) ? (body.kind as CanaryKind) : 'oob_url';
+  const label = String(body.label ?? 'tgcloud-canary').slice(0, 60);
+  const url = callbackUrlFor(env, tokenId);
+
+  const scopeStmt = env.DB
+    .prepare('INSERT OR IGNORE INTO oob_scopes (chat_id, target, kind, created_at) VALUES (?, ?, ?, ?)')
+    .bind(ownerSlot, normScope.target, normScope.kind, now);
+  const tokStmt = env.DB
+    .prepare(
+      'INSERT INTO oob_tokens (token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at, pull_key_hash) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)',
+    )
+    .bind(tokenId, ownerSlot, kind, label, normTarget.target, url, now, expiresAt, pullKeyHash);
+
+  if (typeof env.DB.batch === 'function') {
+    await env.DB.batch([scopeStmt, tokStmt]);
+  } else {
+    await scopeStmt.run();
+    await tokStmt.run();
+  }
+
+  return json({ ok: true, callbackUrl: url });
+}
+
+/** Capability-authenticated pull endpoint allowing Telegram Serverless to drain its captured public callbacks. */
+export async function handleBridgePull(req: Request, env: Env): Promise<Response> {
+  const body = await readJson<{ tokenId?: string; pullKey?: string }>(req, 4_096);
+  const tokenId = String(body.tokenId ?? '').trim().toLowerCase();
+  const pullKey = String(body.pullKey ?? '').trim();
+  if (!isValidTokenId(tokenId) || pullKey.length < 16) {
+    return problem(400, 'Invalid pull request');
+  }
+
+  const tok = await env.DB
+    .prepare('SELECT token_id, pull_key_hash FROM oob_tokens WHERE token_id = ?')
+    .bind(tokenId)
+    .first<{ token_id: string; pull_key_hash: string | null }>();
+  if (!tok?.pull_key_hash) return problem(404, 'Not found');
+
+  const computed = await sha256Hex(pullKey);
+  if (!safeEqual(computed, tok.pull_key_hash)) {
+    return problem(403, 'Forbidden');
+  }
+
+  const { results } = await env.DB
+    .prepare(
+      'SELECT id, method, path, ip_hash, user_agent, created_at FROM oob_hits ' +
+      'WHERE token_id = ? AND alerted = 0 ORDER BY id ASC LIMIT 25',
+    )
+    .bind(tokenId)
+    .all<{ id: number; method: string; path: string; ip_hash: string; user_agent: string; created_at: number }>();
+
+  for (const row of results) {
+    await env.DB.prepare('UPDATE oob_hits SET alerted = 1 WHERE id = ?').bind(row.id).run();
+  }
+
+  return json({ ok: true, hits: results });
+}
+
 export async function sendOobAlert(input: unknown, c: TaskContext): Promise<void> {
   const alert = (input ?? {}) as Partial<OobAlertPayload>;
   if (!alert.chatId || !alert.tokenId) return;
 
-  // Verify the hit was not already deleted by /forget or already alerted.
   if (alert.hitId && c.env?.DB) {
     const row = await c.env.DB
       .prepare('SELECT id, alerted FROM oob_hits WHERE id = ? AND chat_id = ?')
@@ -419,12 +573,16 @@ export async function sendOobAlert(input: unknown, c: TaskContext): Promise<void
       await c.enqueue('oob_alert', { ...alert, attempt }, { delay: err.retryAfter });
       return;
     }
-    const isPermanent = err instanceof TelegramError && (err.code === 400 || err.code === 403);
-    if (!isPermanent && attempt < MAX_ALERT_ATTEMPTS) {
+    if (attempt < MAX_ALERT_ATTEMPTS) {
       await c.enqueue('oob_alert', { ...alert, attempt: attempt + 1 }, { delay: attempt * 5 });
       return;
     }
-    log('warn', 'oob-canary-catcher alert failed', { chatId: alert.chatId, attempt, error: String(err) });
+    log('error', 'oob-canary-catcher alert delivery failed; leaving alerted=0 for outbox sweep', {
+      chatId: alert.chatId,
+      attempt,
+      error: String(err),
+    });
+    throw err;
   }
 }
 
@@ -728,7 +886,12 @@ export default defineModule({
   routes: [
     { method: 'GET', path: '/c/:tokenId', handler: handleOobCallback },
     { method: 'POST', path: '/c/:tokenId', handler: handleOobCallback },
+    { method: 'POST', path: '/bridge/register', handler: handleBridgeRegister },
+    { method: 'POST', path: '/bridge/pull', handler: handleBridgePull },
   ],
+  schedules: {
+    '0 */6 * * *': sweepUnalertedHits,
+  },
   tasks: {
     oob_alert: sendOobAlert,
   },

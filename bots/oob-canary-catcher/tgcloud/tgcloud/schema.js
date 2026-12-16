@@ -15,6 +15,7 @@ export const oobTokens = table('oob_tokens', {
   label: text('label').notNull(),
   scopeTarget: text('scope_target').notNull(),
   decoyValue: text('decoy_value').notNull(),
+  pullKey: text('pull_key').notNull(),
   active: integer('active').notNull(),
   hitCount: integer('hit_count').notNull(),
   createdAt: integer('created_at').notNull(),

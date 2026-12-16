@@ -45,6 +45,8 @@ export default async function notifyHit(input) {
     }
     if (attempt < MAX_ALERT_ATTEMPTS) {
       await tasks.enqueue('notifyHit', { ...input, attempt: attempt + 1 }, { delay: attempt * 5 });
+      return;
     }
+    throw err;
   }
 }

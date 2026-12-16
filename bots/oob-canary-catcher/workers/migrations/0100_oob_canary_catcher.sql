@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS oob_tokens (
   active INTEGER NOT NULL DEFAULT 1,
   hit_count INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  pull_key_hash TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_oob_tokens_chat ON oob_tokens(chat_id, active);
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS oob_hits (
 CREATE INDEX IF NOT EXISTS idx_oob_hits_chat ON oob_hits(chat_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_oob_hits_token ON oob_hits(token_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_oob_hits_dedup ON oob_hits(token_id, dedup_key) WHERE dedup_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_oob_hits_unalerted ON oob_hits(alerted, created_at ASC);
 
 CREATE TABLE IF NOT EXISTS oob_audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
