@@ -170,7 +170,7 @@ export const commands = {
   quota: {
     description: 'Check daily IP lookup quota',
     run: async ({ userId, reply }) => {
-      const quotaKey = `ct:q:${userId}:${utcDayKey()}`;
+      const quotaKey = `${userId}:${utcDayKey()}`;
       const quota = await db.select().from(ctIpQuotas).where(eq(ctIpQuotas.id, quotaKey)).get();\n      const used = Number(quota?.count || 0);
       return reply(`Daily IP lookup quota: <b>${used}/${DAILY_IP_QUOTA}</b> (remaining: ${Math.max(0, DAILY_IP_QUOTA - used)}).`);
     },
