@@ -1,0 +1,43 @@
+import type { Dictionary } from '@workers-lab/engine';
+
+export const tr: Dictionary = {
+  scope_usage: 'Kullanım: /scope add &lt;alan|cidr&gt; | /scope del &lt;alan|cidr&gt; | /scope list',
+  scope_empty: 'Kapsam izin listesi boş (fail-closed). Önce /scope add &lt;alan|cidr&gt; ekleyin.',
+  scope_added: 'Kapsam eklendi: <code>{target}</code> ({kind})',
+  scope_deleted: 'Kapsamdan çıkarıldı: <code>{target}</code>',
+  scope_list_title: '<b>Yetkili Kapsam İzin Listesi</b>',
+  scope_denied: 'Reddedildi (fail-closed): <code>{target}</code> yetkili kapsam listesinde değil.',
+  mint_usage: 'Kullanım: /mint &lt;hedef&gt; [etiket]',
+  mint_ok: '<b>OOB Callback Üretildi</b>\nToken: <code>{tokenId}</code>\nHedef: <code>{target}</code>\nURL: <code>{url}</code>\nGeçerlilik: 7 gün',
+  canary_usage: 'Kullanım: /canary &lt;api_key|aws_canary|webhook_token&gt; &lt;hedef&gt; [etiket]',
+  canary_ok: '<b>Canary Honeytoken Üretildi</b>\nTür: <code>{kind}</code>\nToken: <code>{tokenId}</code>\nHedef: <code>{target}</code>\nDecoy: <code>{decoy}</code>',
+  hits_empty: 'Henüz yakalanan OOB etkileşimi yok.',
+  hits_title: '<b>Son Yakalanan OOB Etkileşimleri</b>',
+  hit_not_found: 'Kayıt bulunamadı veya silindi.',
+  revoke_usage: 'Kullanım: /revoke &lt;token_id&gt;',
+  revoke_ok: 'Token devre dışı bırakıldı: <code>{tokenId}</code>',
+  revoke_missing: 'Token bulunamadı: <code>{tokenId}</code>',
+  audit_empty: 'Denetim kaydı boş.',
+  audit_title: '<b>Son Denetim Kayıtları (Audit Log)</b>',
+};
+
+export const en: Dictionary = {
+  scope_usage: 'Usage: /scope add &lt;domain|cidr&gt; | /scope del &lt;domain|cidr&gt; | /scope list',
+  scope_empty: 'Scope allow-list is empty (fail-closed). Add a target first with /scope add &lt;domain|cidr&gt;.',
+  scope_added: 'Added to authorized scope: <code>{target}</code> ({kind})',
+  scope_deleted: 'Removed from scope: <code>{target}</code>',
+  scope_list_title: '<b>Authorized Engagement Scope</b>',
+  scope_denied: 'Refused (fail-closed): <code>{target}</code> is not in the authorized scope allow-list.',
+  mint_usage: 'Usage: /mint &lt;target&gt; [label]',
+  mint_ok: '<b>OOB Callback Minted</b>\nToken: <code>{tokenId}</code>\nTarget: <code>{target}</code>\nURL: <code>{url}</code>\nExpires: 7 days',
+  canary_usage: 'Usage: /canary &lt;api_key|aws_canary|webhook_token&gt; &lt;target&gt; [label]',
+  canary_ok: '<b>Canary Honeytoken Minted</b>\nType: <code>{kind}</code>\nToken: <code>{tokenId}</code>\nTarget: <code>{target}</code>\nDecoy: <code>{decoy}</code>',
+  hits_empty: 'No OOB interactions captured yet.',
+  hits_title: '<b>Recent Captured OOB Interactions</b>',
+  hit_not_found: 'Interaction record not found or deleted.',
+  revoke_usage: 'Usage: /revoke &lt;token_id&gt;',
+  revoke_ok: 'Token revoked: <code>{tokenId}</code>',
+  revoke_missing: 'Token not found: <code>{tokenId}</code>',
+  audit_empty: 'Audit log is empty.',
+  audit_title: '<b>Recent Audit Log</b>',
+};
