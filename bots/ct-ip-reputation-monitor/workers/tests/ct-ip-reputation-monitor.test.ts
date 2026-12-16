@@ -13,7 +13,7 @@ test('ct-ip-reputation-monitor: validates root domains and rejects private/loopb
   assert.deepEqual(validatePublicIp('1.1.1.1'), { ip: '1.1.1.1', version: 4 });
   assert.deepEqual(validatePublicIp('2606:4700:4700::1111'), { ip: '2606:4700:4700::1111', version: 6 });
 
-  for (const bad of ['127.0.0.1', '10.0.0.5', '192.168.1.1', '169.254.169.254', '::1', 'fe80::1', 'fc00::1']) {
+  for (const bad of ['127.0.0.1', '10.0.0.5', '192.168.1.1', '169.254.169.254', '192.0.2.1', '224.0.0.1', '240.0.0.1', '::1', 'fe80::1', 'fc00::1', '2001:db8::1', '1:2']) {
     assert.throws(() => validatePublicIp(bad), /private|loopback|reserved/i, `should reject ${bad}`);
   }
 });
@@ -61,13 +61,17 @@ test('ct-ip-reputation-monitor: syncDomainCt diffs new subdomains and enqueues a
   const mockDb = {
     prepare() {
       return {
-        bind(_chat: number, _root: string, sub: string) {
+        bind(...binds: unknown[]) {
           return {
-            async run() {
-              if (seen.has(sub)) return { meta: { changes: 0 } };
-              seen.add(sub);
-              return { meta: { changes: 1 } };
+            async all() {
+              const added = binds.filter((_value, index) => index % 6 === 2).filter((sub) => {
+                if (seen.has(String(sub))) return false;
+                seen.add(String(sub));
+                return true;
+              });
+              return { results: added.map((subdomain) => ({ subdomain })) };
             },
+            async first() { return { id: 1 }; },
           };
         },
       };
@@ -92,32 +96,31 @@ test('ct-ip-reputation-monitor: syncDomainCt diffs new subdomains and enqueues a
   }
 });
 
-test('ct-ip-reputation-monitor: enforces daily per-user IP quota in D1', async () => {
-  let count = DAILY_IP_QUOTA - 1;
+test('ct-ip-reputation-monitor: quota is atomic and scoped by user and UTC day', async () => {
+  const counts = new Map<string, number>();
   const mockDb = {
-    prepare(sql: string) {
-      return {
-        bind(...binds: unknown[]) {
-          return {
-            async first() { return { count }; },
-            async run() {
-              if (sql.includes('INSERT INTO ct_ip_quotas')) count = Number(binds[2]);
-              return { meta: { changes: 1 } };
-            },
-          };
-        },
-      };
+    prepare(_sql: string) {
+      return { bind(...binds: unknown[]) {
+        return { async first() {
+          const key = `${binds[0]}:${binds[1]}`;
+          const count = counts.get(key) ?? 0;
+          if (count >= DAILY_IP_QUOTA) return null;
+          counts.set(key, count + 1);
+          return { count: count + 1 };
+        } };
+      } };
     },
   } as unknown as D1Database;
-
-  const ok = await consumeDailyIpQuota(mockDb, 42, '2026-12-16');
-  assert.equal(ok.remaining, 0);
+  assert.equal((await consumeDailyIpQuota(mockDb, 42, '2026-12-16')).remaining, 19);
+  assert.equal((await consumeDailyIpQuota(mockDb, 43, '2026-12-16')).remaining, 19);
+  assert.equal((await consumeDailyIpQuota(mockDb, 42, '2026-12-17')).remaining, 19);
+  for (let i = 0; i < DAILY_IP_QUOTA - 1; i++) await consumeDailyIpQuota(mockDb, 42, '2026-12-16');
   await assert.rejects(() => consumeDailyIpQuota(mockDb, 42, '2026-12-16'), /quota exceeded/i);
 });
 
 test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe', async () => {
   const rep = parseRdapResponse('1.1.1.1', 4, { name: 'APNIC-LABS', country: 'AU', handle: 'NET-1-1-1-0', startAddress: '1.1.1.0', endAddress: '1.1.1.255' });
-  assert.equal(rep.verdict, 'clean');
+  assert.equal(rep.verdict, 'unknown');
   assert.equal(rep.org, 'APNIC-LABS');
 
   const sent: Record<string, unknown>[] = [];
@@ -129,9 +132,14 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
   await sendCtAlert({ chatId: 42, rootDomain: 'example.org', subdomains: ['<b>x</b>.example.org'] }, taskCtx);
   assert.match(String(sent[0]?.text ?? ''), /&lt;b&gt;x&lt;\/b&gt;\.example\.org/);
 
-  const db = fakeCore().db;
+  const statements: Array<{ sql: string; binds: unknown[] }> = [];
+  const db = {
+    prepare(sql: string) { return { bind(...binds: unknown[]) { return { async run() { statements.push({ sql, binds }); } }; } }; },
+    async batch(items: Array<{ run: () => Promise<void> }>) { await Promise.all(items.map((item) => item.run())); },
+  };
   await ctModule.forget?.(db as unknown as D1Database, 42);
   for (const tbl of ['ct_subdomains', 'ct_domains', 'ct_ip_quotas', 'ct_ip_lookups']) {
-    assert.ok(db.statements.some((s) => s.sql.includes(`DELETE FROM ${tbl}`) && s.binds[0] === 42), `missing forget for ${tbl}`);
+    assert.ok(statements.some((s) => s.sql.includes(`DELETE FROM ${tbl}`) && s.binds[0] === 42), `missing forget for ${tbl}`);
   }
+  assert.ok(statements.every((s) => s.binds[0] === 42), 'forget must not delete another user\'s data');
 });

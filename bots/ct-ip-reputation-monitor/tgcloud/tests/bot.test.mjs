@@ -4,7 +4,7 @@ import { db, kv, onFetch, queued, reset, sent } from '../../../../workers-engine
 
 const { bot } = await import('../tgcloud/lib/config.js');
 const { validatePublicIp } = await import('../tgcloud/lib/ct.js');
-const { ctDomains, ctIpLookups, ctSubdomains } = await import('../tgcloud/schema.js');
+const { ctDomains, ctIpLookups, ctIpQuotas, ctSubdomains } = await import('../tgcloud/schema.js');
 const { default: pollCt } = await import('../tgcloud/tasks/pollCt.js');
 const { default: notifySubdomains } = await import('../tgcloud/tasks/notifySubdomains.js');
 const { default: summary } = await import('../tgcloud/endpoints/summary.js');
@@ -15,7 +15,11 @@ const msg = (text, id = 42) => ({ text, from: { id }, chat: { id, type: 'private
 
 test('validatePublicIp allows public IPv4/IPv6 and rejects private/loopback ranges', () => {
   assert.equal(validatePublicIp('1.1.1.1').version, 4);
-  assert.equal(validatePublicIp('2606:4700:4700::1111').version, 6);\n  assert.ok(validatePublicIp('1:2').error);\n  assert.ok(validatePublicIp('2001:db8::1').error);\n  assert.ok(validatePublicIp('224.0.0.1').error);\n  assert.ok(validatePublicIp('192.0.2.1').error);
+  assert.equal(validatePublicIp('2606:4700:4700::1111').version, 6);
+  assert.ok(validatePublicIp('1:2').error);
+  assert.ok(validatePublicIp('2001:db8::1').error);
+  assert.ok(validatePublicIp('224.0.0.1').error);
+  assert.ok(validatePublicIp('192.0.2.1').error);
   for (const bad of ['127.0.0.1', '10.0.0.1', '192.168.0.1', '169.254.169.254', '::1', 'fe80::1', 'fc00::1']) {
     assert.ok(validatePublicIp(bad).error, `should reject ${bad}`);
   }
@@ -34,7 +38,9 @@ test('non-admin /domain is refused; private /ip is refused; allow-listed CT poll
 
   onFetch((url) => {
     if (String(url).includes('crt.sh')) {
-      return [{ name_value: 'api.example.org\n<b>bad</b>.example.org\nevil.org', issuer_name: 'LetsEncrypt' }];
+      return [{ name_value: 'api.example.org
+<b>bad</b>.example.org
+evil.org', issuer_name: 'LetsEncrypt' }];
     }
     return { name: 'APNIC-LABS', country: 'AU', handle: 'NET-1-1-1-0' };
   });
@@ -60,6 +66,8 @@ test('non-admin /domain is refused; private /ip is refused; allow-listed CT poll
   const forgetBtn = sent()[sent().length - 1].reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data;
   await bot.callbackQuery({ id: 'cb1', from: { id: 42 }, message: { chat: { id: 42 } }, data: forgetBtn });
   assert.equal(await db.$count(ctDomains), 0);
+  assert.equal(await db.$count(ctDomains), 0);
   assert.equal(await db.$count(ctSubdomains), 0);
   assert.equal(await db.$count(ctIpLookups), 0);
+  assert.equal(await db.$count(ctIpQuotas), 0);
 });
