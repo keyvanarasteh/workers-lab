@@ -361,8 +361,8 @@ test('/stats and /policy presets enforce ownerOnly and summarize 7-day threats',
   ];
   let savedPolicyJson = '';
   core.env.DB = {
-    prepare: (sql: string) => ({
-      bind: (...binds: unknown[]) => ({
+    prepare: (sql: string) => {
+      const stmt = (binds: unknown[] = []) => ({
         first: async () => (savedPolicyJson ? { json: savedPolicyJson } : null),
         all: async () => {
           if (/FROM skillwall_inspections/.test(sql)) return { results: sampleRows };
@@ -372,9 +372,12 @@ test('/stats and /policy presets enforce ownerOnly and summarize 7-day threats',
           if (/INSERT INTO skillwall_policy/.test(sql)) savedPolicyJson = String(binds[0] ?? '');
           return { meta: { changes: 1 } };
         },
-      }),
-      all: async () => ({ results: [] }),
-    }),
+      });
+      return {
+        ...stmt(),
+        bind: (...binds: unknown[]) => stmt(binds),
+      };
+    },
   } as unknown as D1Database;
 
   await handleMessage(bot.registry, fakeMessage('/stats', { from: fakeUser({ id: 999 }) }), core);
