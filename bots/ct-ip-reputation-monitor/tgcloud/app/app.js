@@ -26,15 +26,8 @@ function renderList(el, items, emptyText, format) {
 async function loadSummary() {
   statusEl.textContent = 'Loading...';
   try {
-    const res = await fetch('/endpoints/summary', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Telegram-Init-Data': tg ? tg.initData : '',
-      },
-      body: JSON.stringify({}),
-    });
-    const data = await res.json();
+    const data = await tg.Serverless.call('summary', {});
+    const res = { ok: !data?.error };
     if (!res.ok || data.error) {
       statusEl.textContent = data.error || 'Access denied (admin only).';
       return;

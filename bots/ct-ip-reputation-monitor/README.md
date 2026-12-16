@@ -47,7 +47,7 @@ flowchart LR
 1. **Fail-Closed Allow-List:** If `ct_domains` is empty, scheduled polling does nothing and `/scan` refuses. Non-allow-listed domains are rejected.
 2. **No Private Targets (SSRF Defense):** `/ip` validates every IPv4/IPv6 address and rejects all RFC1918, loopback (`127.0.0.0/8`, `::1`), link-local (`169.254.0.0/16`, `fe80::/10`), ULA (`fc00::/7`), and multicast/reserved ranges before making any outbound `fetch()`.
 3. **Serverless-First Quota Protection:**
-   - Daily per-user IP lookup counters live in **D1** (`ct_ip_quotas`) on Workers and `cache.incr()` on `tgcloud` — **zero** per-request writes to Cloudflare KV.
+   - Daily per-user IP lookup counters live in **D1** (`ct_ip_quotas`) on Workers and durable SQLite counters on `tgcloud` — **zero** per-request writes to Cloudflare KV.
    - Public IP reports are cached in KV for 6 hours with `tryPutCache` (catching refused writes gracefully).
    - Cron runs every 12 hours (`0 */12 * * *`), never on short intervals.
 4. **Data Minimization & `/forget`:** Only allow-listed domains, discovered subdomains, daily quota counters, and 7-day lookup summaries are stored. `/forget` deletes all rows for the user immediately.

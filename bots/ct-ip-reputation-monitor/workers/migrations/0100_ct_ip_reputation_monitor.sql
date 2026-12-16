@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS ct_subdomains (
   issuer TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'new',
   first_seen_at INTEGER NOT NULL,
-  UNIQUE(chat_id, subdomain)
+  UNIQUE(chat_id, root_domain, subdomain)
 );
 
 CREATE INDEX IF NOT EXISTS idx_ct_subdomains_chat ON ct_subdomains(chat_id, first_seen_at DESC);

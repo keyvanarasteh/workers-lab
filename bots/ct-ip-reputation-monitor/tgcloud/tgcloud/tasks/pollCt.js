@@ -3,12 +3,14 @@ import { ctDomains } from '../schema.js';
 import { syncDomain } from '../lib/config.js';
 
 export default async function pollCt() {
-  const rows = await db.select().from(ctDomains).limit(20).all();
+  const rows = await db.select().from(ctDomains).all();
   for (const row of rows) {
     try {
       await syncDomain(row.chatId, row.rootDomain);
-    } catch {
-      // Keep polling other allow-listed domains if one fetch fails.
+    } catch (error) {
+      console.error('ct-ip-reputation-monitor scheduled domain poll failed', {
+        chatId: row.chatId, rootDomain: row.rootDomain, error: String(error),
+      });
     }
   }
 }

@@ -28,22 +28,26 @@ export function normalizeRootDomain(raw) {
   return cleaned;
 }
 
-function isPrivateIpv4(a, b) {
+function isPrivateIpv4(a, b, c) {
   if (a === 0 || a === 10 || a === 127) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 192 && (b === 0 || b === 2 || (b === 88 && c === 99) || b === 168)) return true;
+  if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
   if (a >= 224) return true;
   return false;
 }
 
-function isPrivateIpv6(ip) {
-  if (ip === '::' || ip === '::1') return true;
-  if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
-  if (ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) return true;
-  if (ip.startsWith('ff') || ip.startsWith('::ffff:')) return true;
+function isPrivateIpv6(groups) {
+  const first = groups[0], second = groups[1] || 0;
+  if (groups.every((x) => x === 0) || groups.slice(0, 7).every((x) => x === 0) && groups[7] <= 1) return true;
+  if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00) return true;
+  if (first === 0x2001 && second === 0x0db8) return true;
+  if (first === 0x2002 || first === 0x3fff) return true;
+  if (first === 0x0064 && second === 0xff9b) return true;
+  if (groups.slice(0, 5).every((x) => x === 0) && groups[5] === 0xffff) return true;
   return false;
 }
 
@@ -54,7 +58,7 @@ export function validatePublicIp(raw) {
   if (v4) {
     const octs = [Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4])];
     if (octs.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return { error: 'Invalid IPv4 address.' };
-    if (isPrivateIpv4(octs[0], octs[1])) return { error: 'Refused (fail-closed): private or reserved IPv4 address.' };
+    if (isPrivateIpv4(octs[0], octs[1], octs[2])) return { error: 'Refused (fail-closed): private or reserved IPv4 address.' };
     return { ip, version: 4 };
   }
   if (ip.includes(':')) {

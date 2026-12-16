@@ -29,7 +29,7 @@
       { "binding": "TASKS", "queue": "REPLACE_WITH_QUEUE_NAME" }
     ],
     "consumers": [
-      { "queue": "REPLACE_WITH_QUEUE_NAME", "max_batch_size": 10, "max_retries": 0 }
+      { "queue": "REPLACE_WITH_QUEUE_NAME", "max_batch_size": 10, "max_retries": 5 }
     ]
   },
   "triggers": {

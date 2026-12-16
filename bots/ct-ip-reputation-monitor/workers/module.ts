@@ -50,48 +50,30 @@ export async function syncDomainCt(
   rootDomain: string,
 ): Promise<{ total: number; added: string[] }> {
   const entries = await fetchCtSubdomains(rootDomain, 40);
-  const added: string[] = [];
+  if (!entries.length) return { total: 0, added: [] };
   const now = nowSec();
-
-  for (const item of entries) {
-    const res = await c.env.DB
-      .prepare('INSERT OR IGNORE INTO ct_subdomains (chat_id, root_domain, subdomain, issuer, status, first_seen_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(chatId, rootDomain, item.subdomain, item.issuer, 'new', now)
-      .run();
-    if (Number(res.meta?.changes ?? 0) > 0) {
-      added.push(item.subdomain);
-    }
+  const values = entries.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+  const binds = entries.flatMap((item) => [chatId, rootDomain, item.subdomain, item.issuer, 'new', now]);
+  const inserted = await c.env.DB.prepare(
+    `INSERT OR IGNORE INTO ct_subdomains (chat_id, root_domain, subdomain, issuer, status, first_seen_at) VALUES ${values} RETURNING subdomain`,
+  ).bind(...binds).all<{ subdomain: string }>();
+  const added = inserted.results.map((row) => row.subdomain);
+  for (let i = 0; i < added.length; i += 10) {
+    const payload: CtAlertPayload = { chatId, rootDomain, subdomains: added.slice(i, i + 10) };
+    if (c.enqueue) await c.enqueue('ct_alert', payload);
+    else if (c.env.TASKS) await c.env.TASKS.send({ name: 'ct_alert', input: payload, enqueuedAt: now });
+    else throw new Error('CT alert queue is not configured');
   }
-
-  if (added.length) {
-    const payload: CtAlertPayload = {
-      chatId,
-      rootDomain,
-      subdomains: added.slice(0, 15),
-    };
-    if (c.enqueue) {
-      await c.enqueue('ct_alert', payload);
-    } else if (c.env.TASKS) {
-      await c.env.TASKS.send({ name: 'ct_alert', input: payload, enqueuedAt: now });
-    }
-  }
-
   return { total: entries.length, added };
 }
 
 /** Scheduled CT log polling (0 0/12 * * *). Fail-closed: if ct_domains is empty, does nothing. */
 export async function pollCtLogs(c: BotContext): Promise<void> {
   const { results } = await c.env.DB
-    .prepare('SELECT chat_id, root_domain FROM ct_domains ORDER BY created_at ASC LIMIT 20')
+    .prepare('SELECT chat_id, root_domain FROM ct_domains ORDER BY created_at ASC')
     .all<{ chat_id: number; root_domain: string }>();
-  if (!results.length) return;
-
   for (const row of results) {
-    try {
-      await syncDomainCt(c, row.chat_id, row.root_domain);
-    } catch (err) {
-      log('warn', 'ct-ip-reputation-monitor poll failed', { domain: row.root_domain, error: String(err) });
-    }
+    await c.enqueue('ct_poll_domain', { chatId: row.chat_id, rootDomain: row.root_domain });
   }
 }
 
@@ -99,11 +81,10 @@ export async function sendCtAlert(input: unknown, c: TaskContext): Promise<void>
   const payload = (input ?? {}) as Partial<CtAlertPayload>;
   if (!payload.chatId || !payload.rootDomain || !Array.isArray(payload.subdomains) || !payload.subdomains.length) return;
 
-  const lines = payload.subdomains.slice(0, 10).map((s) => `• <code>${escapeHtml(s)}</code>`);
-  const extra = payload.subdomains.length > 10 ? `\n… +${payload.subdomains.length - 10} more` : '';
+  const lines = payload.subdomains.map((s) => `• <code>${escapeHtml(s)}</code>`);
   const text =
-    `<b>New CT Subdomains Detected</b> (<code>${escapeHtml(payload.rootDomain)}</code>)\n\n` +
-    `${lines.join('\n')}${extra}`;
+    `<b>New CT Subdomains Detected</b> (<code>${escapeHtml(payload.rootDomain)}</code>)\\n\\n` +
+    lines.join('\\n');
 
   try {
     await c.api.sendMessage({
@@ -117,7 +98,8 @@ export async function sendCtAlert(input: unknown, c: TaskContext): Promise<void>
       await c.enqueue('ct_alert', payload, { delay: err.retryAfter });
       return;
     }
-    log('warn', 'ct-ip-reputation-monitor alert failed', { chatId: payload.chatId, error: String(err) });
+    log('error', 'ct-ip-reputation-monitor alert failed; retrying queue task', { chatId: payload.chatId, error: String(err) });
+    throw err;
   }
 }
 
@@ -302,6 +284,11 @@ export default defineModule({
   },
   tasks: {
     ct_alert: sendCtAlert,
+    ct_poll_domain: async (input: unknown, c: TaskContext) => {
+      const payload = input as { chatId?: number; rootDomain?: string };
+      if (!payload.chatId || !payload.rootDomain) return;
+      await syncDomainCt(c, payload.chatId, payload.rootDomain);
+    },
   },
   endpoints: {
     summary: summaryEndpoint,
@@ -311,10 +298,12 @@ export default defineModule({
     en: 'ct-ip-reputation-monitor stores only allow-listed root domains, discovered subdomains, daily IP lookup counters, and 7-day IP lookup summaries. /forget deletes all your data.',
   },
   async forget(db, userId) {
-    await db.prepare('DELETE FROM ct_subdomains WHERE chat_id = ?').bind(userId).run();
-    await db.prepare('DELETE FROM ct_domains WHERE chat_id = ?').bind(userId).run();
-    await db.prepare('DELETE FROM ct_ip_quotas WHERE user_id = ?').bind(userId).run();
-    await db.prepare('DELETE FROM ct_ip_lookups WHERE user_id = ?').bind(userId).run();
+    await db.batch([
+      db.prepare('DELETE FROM ct_subdomains WHERE chat_id = ?').bind(userId),
+      db.prepare('DELETE FROM ct_domains WHERE chat_id = ?').bind(userId),
+      db.prepare('DELETE FROM ct_ip_quotas WHERE user_id = ?').bind(userId),
+      db.prepare('DELETE FROM ct_ip_lookups WHERE user_id = ?').bind(userId),
+    ]);
   },
   async cleanup(c: BotContext) {
     const cutoff = nowSec() - RETENTION_SEC;
