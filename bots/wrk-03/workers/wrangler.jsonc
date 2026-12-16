@@ -1,0 +1,37 @@
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "workers-lab-wrk-03",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "assets": {
+    "directory": "../../../workers-engine/app",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "REPLACE_WITH_D1_NAME",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "REPLACE_WITH_KV_ID"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 4 * * *"]
+  },
+  "vars": {
+    "PUBLIC_URL": "https://workers-lab-wrk-03.kadirerkan-bgt207.workers.dev",
+    "BOT_USERNAME": "kadir_wrk03_worker_bot",
+    "ADMIN_CHAT_IDS": "7482068475",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  }
+}

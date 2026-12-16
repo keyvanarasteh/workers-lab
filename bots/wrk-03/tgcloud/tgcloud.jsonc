@@ -1,0 +1,19 @@
+{
+  "$schema": "../../../node_modules/@tgcloud/cli/schema/tgcloud.json",
+  "static": {
+    "source": "app",
+    "headers": [
+      {
+        "path": "/*",
+        "set": {
+          "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; base-uri 'none'; form-action 'none'",
+          "Referrer-Policy": "no-referrer"
+        }
+      }
+    ]
+  },
+  "schedules": {
+    "cleanup": { "task": "cleanup", "cron": "15 3 * * *" },
+    "scheduledPosture": { "task": "scheduledPosture", "cron": "15 4 * * *" }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "id": "WRK-03",
+  "slug": "wrk-03",
+  "name": "Domain Posture Suite",
+  "course": "BGT207",
+  "author": {
+    "name": "Kadir Erkan",
+    "github": "apo536098-wq"
+  },
+  "summary": "Domain posture, TLS expiry, DoH DNS record diffing (A/AAAA/MX/TXT/NS), and HTTP security header grading.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "cron",
+    "d1",
+    "kv",
+    "callbacks"
+  ],
+  "commands": [
+    "allow",
+    "posture",
+    "dnsdiff",
+    "history"
+  ],
+  "dataStored": [
+    "posture_domains and posture_history tables in D1, dns:* snapshots in KV — cleared by /forget"
+  ]
+}
