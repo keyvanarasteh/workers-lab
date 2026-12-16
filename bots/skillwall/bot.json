@@ -9,7 +9,7 @@
   },
   "summary": "Pre-install firewall for AI agent skills (SKILL.md) and MCP manifests: blocks invisible-Unicode tool poisoning, prompt injection, remote code execution and secret exfiltration before an agent loads the file.",
   "platforms": ["workers", "tgcloud"],
-  "features": ["d1", "ai", "cron", "callbacks", "endpoints", "miniapp"],
+  "features": ["d1", "ai", "cron", "callbacks", "endpoints", "miniapp", "access", "schedule"],
   "commands": ["inspect", "policy", "allowlist", "logs", "stats"],
   "dataStored": [
     "skillwall_inspections table (user_id, source, file name, kind, decision, risk score, capability tags, finding codes, size, created_at) — never the file content; deleted after 30 days and by /forget",

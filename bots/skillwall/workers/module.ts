@@ -322,7 +322,7 @@ async function showStats(c: AppContext): Promise<void> {
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
   const lines = [
     `📊 <b>${c.t('sw_stats_title')}</b>`,
-    `Total: <b>${total}</b> (✅ ${allow} · ⚠️ ${warn} · ⛔ ${block} — ${blockPct}% BLOCK)`,
+    `${c.t('sw_stats_total')}: <b>${total}</b> (✅ ${allow} · ⚠️ ${warn} · ⛔ ${block} — ${blockPct}% BLOCK)`,
   ];
   if (top.length) {
     lines.push('', `<b>${c.t('sw_stats_top')}</b>`);

@@ -40,6 +40,7 @@ export const tr = {
   sw_logs_title: 'Son taramalar',
   sw_logs_empty: 'Henüz tarama yok.',
   sw_stats_title: 'SkillWall — Son 7 Gün Özeti',
+  sw_stats_total: 'Toplam',
   sw_stats_empty: 'Son 7 günde henüz tarama yok.',
   sw_stats_top: 'En sık yakalanan tehditler',
 };
@@ -86,6 +87,7 @@ export const en: typeof tr = {
   sw_logs_title: 'Recent inspections',
   sw_logs_empty: 'No inspections yet.',
   sw_stats_title: 'SkillWall — Last 7 Days',
+  sw_stats_total: 'Total',
   sw_stats_empty: 'No inspections in the last 7 days.',
   sw_stats_top: 'Top threats',
 };
