@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local `wrangler dev`. Never commit .dev.vars.
+TELEGRAM_BOT_TOKEN=REPLACE_WITH_BOTFATHER_TOKEN
+TELEGRAM_WEBHOOK_SECRET=REPLACE_WITH_RANDOM_SECRET
+ADMIN_TOKEN=REPLACE_WITH_ADMIN_SECRET
+# firewall-log-alarm: HMAC key shared with agent/ship-logs.mjs, at least 32 characters (openssl rand -hex 32)
+INGEST_SECRET=REPLACE_WITH_RANDOM_32_PLUS_CHAR_SECRET

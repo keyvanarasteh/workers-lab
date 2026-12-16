@@ -1,0 +1,45 @@
+{
+  "id": "WRK-01",
+  "slug": "firewall-log-alarm",
+  "name": "Firewall Log Alarm",
+  "course": "BGT207",
+  "author": {
+    "name": "İremnur Yasav",
+    "github": "iremysv"
+  },
+  "summary": "Turns UFW and pfSense logs into actionable Telegram alarms: HMAC-signed ingest, noise filtering, per-source burst and exposure detection, ack/mute/escalate buttons, auto-escalation and a daily digest.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "endpoints",
+    "d1",
+    "kv",
+    "queues",
+    "callbacks",
+    "cron",
+    "schedule",
+    "miniapp"
+  ],
+  "commands": [
+    "status",
+    "alerts",
+    "digest",
+    "rules",
+    "mute",
+    "unmute",
+    "alarm_on",
+    "alarm_off",
+    "ingest"
+  ],
+  "dataStored": [
+    "fla_chats (chat_id, lang, created_at): alarm chats, deleted by /alarm_off and /forget",
+    "fla_stats / fla_noise: hourly totals per sensor, source IP, port, protocol, action; 14 days, no raw lines",
+    "fla_bursts (src, win, hits): Workers burst windows, 1 day; tgcloud uses cache fla:b:<src>:<win> (TTL)",
+    "fla_incidents: alarms and status, 30 days; Workers keeps acked_by (nulled by /forget), tgcloud keeps no user id",
+    "KV / cache fla:mute:<ip> (1 h TTL), tgcloud cache fla:exp:<ip>:<port> (1 h TTL), kv fla:settings, fla:seq, admin:ids"
+  ],
+  "videoUrl": "https://drive.google.com/file/d/1hS0H0AjvEZLI9UcLiCws-RsQTEJkovrk/view?usp=share_link",
+  "notes": "Burst counters are in D1 (Workers) and cache.incr (tgcloud), not KV or a Durable Object, following the per-request KV write rule in AGENTS.md. Sensor script: agent/ship-logs.mjs --demo."
+}

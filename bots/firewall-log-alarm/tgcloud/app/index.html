@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Firewall Log Alarm</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>🧱 Firewall Log Alarm</h1>
+    <p id="status">Open this page from the bot in Telegram.</p>
+
+    <section id="dash" hidden>
+      <div class="cards">
+        <div class="card"><span id="blocked">0</span><small>blocked (24 h)</small></div>
+        <div class="card"><span id="allowed">0</span><small>allowed</small></div>
+        <div class="card"><span id="noise">0</span><small>noise filtered</small></div>
+        <div class="card alert"><span id="open">0</span><small>open incidents</small></div>
+      </div>
+      <h2>Open incidents</h2>
+      <ul id="incidents"></ul>
+      <h2>Top blocked sources</h2>
+      <ul id="sources"></ul>
+    </section>
+
+    <section id="paste" hidden>
+      <h2>Send log lines</h2>
+      <label>Sensor <input id="sensor" value="miniapp" maxlength="32" pattern="[a-z0-9][a-z0-9-]*"></label>
+      <textarea id="lines" rows="8" placeholder="[UFW BLOCK] IN=eth0 ... SRC=203.0.113.7 DST=10.0.0.5 ... PROTO=TCP ... DPT=22"></textarea>
+      <button id="send">Send</button>
+      <p id="result"></p>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
