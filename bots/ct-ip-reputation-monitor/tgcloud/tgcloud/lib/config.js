@@ -117,7 +117,8 @@ export const commands = {
       if (!list.length) return reply('No subdomains discovered yet.');
       const lines = list.map((s) => `• <code>${escapeHtml(s.subdomain)}</code> [${escapeHtml(s.status)}]`);
       const kb = list.slice(0, 4).map((s) => [
-        { text: `Ack ${s.subdomain.slice(0, 14)}`, data: `ct:ack:${s.id}` },\n        { text: `Flag ${s.subdomain.slice(0, 14)}`, data: `ct:flag:${s.id}` },
+        { text: `Ack ${s.subdomain.slice(0, 14)}`, data: `ct:ack:${s.id}` },
+        { text: `Flag ${s.subdomain.slice(0, 14)}`, data: `ct:flag:${s.id}` },
       ]);
       await reply(`<b>Discovered Subdomains (CT)</b>\n\n${lines.join('\n')}`, { reply_markup: inlineKeyboard(kb) });
     },
@@ -181,7 +182,8 @@ export const commands = {
     description: 'Check daily IP lookup quota',
     run: async ({ userId, reply }) => {
       const quotaKey = `${userId}:${utcDayKey()}`;
-      const quota = await db.select().from(ctIpQuotas).where(eq(ctIpQuotas.id, quotaKey)).get();\n      const used = Number(quota?.count || 0);
+      const quota = await db.select().from(ctIpQuotas).where(eq(ctIpQuotas.id, quotaKey)).get();
+      const used = Number(quota?.count || 0);
       return reply(`Daily IP lookup quota: <b>${used}/${DAILY_IP_QUOTA}</b> (remaining: ${Math.max(0, DAILY_IP_QUOTA - used)}).`);
     },
   },
