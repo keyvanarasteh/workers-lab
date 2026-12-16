@@ -60,7 +60,7 @@ export const commands = {
 
       if (action === 'list') {
         const list = await db.select().from(ctDomains).where(eq(ctDomains.chatId, chatId)).all();
-        if (!list.length) return reply('Allowed root domain list is empty (fail-closed). Add one with /domain add <domain>.');
+        if (!list.length) return reply('Allowed root domain list is empty (fail-closed). Add one with /domain add &lt;domain&gt;.');
         return reply(`<b>Allow-Listed Root Domains</b>\n\n${list.map((d) => `• <code>${escapeHtml(d.rootDomain)}</code>`).join('\n')}`);
       }
 
@@ -81,7 +81,7 @@ export const commands = {
         return reply(`Removed root domain: <code>${escapeHtml(domain)}</code>`);
       }
 
-      throw new UserError('Usage: /domain add <root-domain> | /domain del <root-domain> | /domain list');
+      throw new UserError('Usage: /domain add &lt;root-domain&gt; | /domain del &lt;root-domain&gt; | /domain list');
     },
   },
   scan: {
@@ -115,7 +115,7 @@ export const commands = {
     description: 'Quota-enforced public IPv4/IPv6 reputation lookup',
     run: async ({ userId, args, reply }) => {
       const raw = args.trim();
-      if (!raw) throw new UserError('Usage: /ip <public-ipv4-or-ipv6>');
+      if (!raw) throw new UserError('Usage: /ip &lt;public-ipv4-or-ipv6&gt;');
       const check = validatePublicIp(raw);
       if (check.error) throw new UserError(check.error);
 
