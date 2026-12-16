@@ -1,0 +1,23 @@
+# Example GitHub Actions workflow for teams using SkillWall in their AI agent repos.
+# Copy this file to `.github/workflows/skillwall.yml` in your own repository.
+name: SkillWall Security Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+jobs:
+  skillwall-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Audit SKILL.md, agent rules, and MCP configs
+        run: node bots/skillwall/gate/skillwall-audit.mjs .

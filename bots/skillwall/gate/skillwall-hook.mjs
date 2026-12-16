@@ -20,13 +20,25 @@ import { MAX_BYTES, gateUrl, kindOf } from './skillwall-install.mjs';
 const TIMEOUT_MS = 15_000;
 export const HOOK_EXIT = { PASS: 0, BLOCK: 2 };
 
+const GUARDED_FILES = new Set([
+  'skill.md',
+  '.mcp.json',
+  'claude.md',
+  'agents.md',
+  '.cursorrules',
+  '.windsurfrules',
+  '.clinerules',
+  'copilot-instructions.md',
+]);
+
 /** Is this path a file SkillWall should see before it is written? */
 export function isGuarded(filePath) {
   if (typeof filePath !== 'string' || filePath === '') return false;
   const parts = filePath.replace(/\\/g, '/').split('/');
   const name = (parts[parts.length - 1] || '').toLowerCase();
-  if (name === 'skill.md' || name === '.mcp.json') return true;
+  if (GUARDED_FILES.has(name)) return true;
   const dirs = parts.slice(0, -1).map((p) => p.toLowerCase());
+  if ((name === 'settings.json' || name === 'settings.local.json') && dirs.includes('.claude')) return true;
   return name.endsWith('.md') && dirs.includes('skills');
 }
 

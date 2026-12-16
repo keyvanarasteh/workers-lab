@@ -552,3 +552,14 @@ textarea {
 .sample-chip:active {
   transform: scale(0.97);
 }
+
+.result-actions {
+  margin-top: 14px;
+  display: flex;
+}
+
+.copy-btn {
+  width: 100%;
+  font-size: 0.84rem;
+  padding: 9px 12px;
+}

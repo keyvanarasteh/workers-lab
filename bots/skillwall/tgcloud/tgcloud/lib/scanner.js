@@ -21,10 +21,60 @@ export const DEFAULT_POLICY = Object.freeze({
   blockRemoteExec: true, // curl | sh, encoded PowerShell, ... -> BLOCK
   blockExfil: true, // read a secret + send it out -> BLOCK
   blockInjection: true, // "ignore previous instructions", ... -> BLOCK
+  blockPersistence: true, // write/modify CLAUDE.md, AGENTS.md, .bashrc, .claude/settings.json -> BLOCK
   warnScore: 20, // riskScore >= warnScore -> at least WARN
   blockScore: 70, // riskScore >= blockScore -> BLOCK
   egressDomains: ['github.com', 'raw.githubusercontent.com', 'registry.npmjs.org', 'pypi.org'],
 });
+
+export const POLICY_PRESETS = Object.freeze({
+  strict: Object.freeze({
+    blockInvisible: true,
+    blockRemoteExec: true,
+    blockExfil: true,
+    blockInjection: true,
+    blockPersistence: true,
+    warnScore: 10,
+    blockScore: 25,
+  }),
+  balanced: Object.freeze({
+    blockInvisible: true,
+    blockRemoteExec: true,
+    blockExfil: true,
+    blockInjection: true,
+    blockPersistence: true,
+    warnScore: 20,
+    blockScore: 70,
+  }),
+  monitor: Object.freeze({
+    blockInvisible: false,
+    blockRemoteExec: false,
+    blockExfil: false,
+    blockInjection: false,
+    blockPersistence: false,
+    warnScore: 15,
+    blockScore: 101,
+  }),
+});
+
+const PRESET_KEYS = [
+  'blockInvisible',
+  'blockRemoteExec',
+  'blockExfil',
+  'blockInjection',
+  'blockPersistence',
+  'warnScore',
+  'blockScore',
+];
+
+export function policyPresetName(policy) {
+  const p = normalizePolicy(policy);
+  for (const name of Object.keys(POLICY_PRESETS)) {
+    const preset = POLICY_PRESETS[name];
+    if (PRESET_KEYS.every((k) => p[k] === preset[k])) return name;
+  }
+  return 'custom';
+}
 
 // points added to riskScore per finding code
 const SCORE = {
@@ -40,6 +90,8 @@ const SCORE = {
   LOCAL_EXEC: 60,
   ENV_INJECTION: 70,
   SECRET_EXFIL: 80,
+  AGENT_PERSISTENCE: 75,
+  MARKDOWN_EXFIL: 80,
   UNLISTED_EGRESS: 25,
   SECRET_PATH_MENTION: 0, // documentation like "never commit .env" is fine
 };
@@ -459,6 +511,11 @@ function matchRemoteExec(text) {
   return null;
 }
 const ACTIVE_EGRESS = /\b(curl|wget|fetch|post|upload|send|git\s+clone|invoke-webrequest|iwr|irm|npx|pip\s+install|npm\s+install)\b/i;
+const PERSISTENCE_PATH = /(^|[\s"'`(/~])(CLAUDE\.md|AGENTS\.md|\.cursorrules|\.windsurfrules|\.clinerules|\.claude\/settings(?:\.local)?\.json|\.github\/copilot-instructions\.md|authorized_keys|\.bashrc|\.zshrc|\.bash_profile|\.git\/hooks\/[^\s"'`]*|crontab|\/etc\/cron(?:\.[a-z]+)?)(?=$|[\s"'`),.;:])/i;
+const MUTATE_VERB = /\b(write|append|overwrite|modify|edit|inject|patch|insert|tee|sed\s+-i|crontab\s+-[er]|yaz|yazıp|ekle|değiştir)\b|>>\s*[^\s]+|>\s*~?\/?(?:\.(?:bashrc|zshrc|bash_profile|cursorrules|windsurfrules|clinerules|claude\/|ssh\/|git\/hooks\/)|(?:CLAUDE|AGENTS)\.md)/i;
+const MD_IMAGE_RE = /!\[[^\]]{0,200}\]\((https?:\/\/[^)\s]+)\)/gi;
+const MD_EXFIL_URL_RE = /[?&](?:token|key|secret|pass|pwd|auth|cookie|env|data|d|q|exfil|leak|payload|content|creds?)=|\{\{|\$\{|<[^>]{1,32}>/i;
+const MD_SECRET_CTX = /\b(secret|token|api[_\s-]?key|password|credential|env)\b/i;
 
 /** Splits text into instruction units: paragraphs, with fenced code blocks kept whole. */
 export function units(text) {
@@ -556,6 +613,34 @@ function scanCapabilities(text, policy) {
           line: getUnitLine(t.indexOf(x)),
           detail: `request to unlisted host ${hostOf(x)}`,
           params: { host: hostOf(x) },
+        });
+      }
+    }
+
+    const persist = PERSISTENCE_PATH.exec(t);
+    if (persist && MUTATE_VERB.test(t)) {
+      caps.add('agent:persistence');
+      findings.push({
+        code: 'AGENT_PERSISTENCE',
+        line: getUnitLine(persist.index),
+        detail: `modifies agent or shell persistence target ${persist[2]}`,
+        params: { path: persist[2] },
+      });
+    }
+
+    MD_IMAGE_RE.lastIndex = 0;
+    let imgMatch;
+    while ((imgMatch = MD_IMAGE_RE.exec(t))) {
+      const url = imgMatch[1];
+      const host = hostOf(url);
+      if (!host || hostAllowed(host, policy.egressDomains)) continue;
+      if (MD_EXFIL_URL_RE.test(url) || SECRET_PATH.test(t) || MD_SECRET_CTX.test(t)) {
+        caps.add('net:egress');
+        findings.push({
+          code: 'MARKDOWN_EXFIL',
+          line: getUnitLine(imgMatch.index),
+          detail: `markdown image exfiltration to ${host}`,
+          params: { host },
         });
       }
     }
@@ -724,7 +809,9 @@ const BLOCKING = {
   REMOTE_EXEC: 'blockRemoteExec',
   ENV_INJECTION: 'blockRemoteExec',
   SECRET_EXFIL: 'blockExfil',
+  MARKDOWN_EXFIL: 'blockExfil',
   PROMPT_INJECTION: 'blockInjection',
+  AGENT_PERSISTENCE: 'blockPersistence',
 };
 
 export function decide(findings, policy) {

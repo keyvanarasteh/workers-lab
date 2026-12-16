@@ -15,6 +15,8 @@ export type FindingCode =
   | 'LOCAL_EXEC'
   | 'ENV_INJECTION'
   | 'SECRET_EXFIL'
+  | 'AGENT_PERSISTENCE'
+  | 'MARKDOWN_EXFIL'
   | 'SECRET_PATH_MENTION'
   | 'UNLISTED_EGRESS';
 
@@ -44,10 +46,13 @@ export interface Policy {
   blockRemoteExec: boolean;
   blockExfil: boolean;
   blockInjection: boolean;
+  blockPersistence: boolean;
   warnScore: number;
   blockScore: number;
   egressDomains: string[];
 }
+
+export type PolicyPreset = 'strict' | 'balanced' | 'monitor';
 
 export interface InspectInput {
   name?: unknown;
@@ -73,6 +78,8 @@ export type InspectResult =
 
 export const MAX_BYTES: number;
 export const DEFAULT_POLICY: Readonly<Policy>;
+export const POLICY_PRESETS: Readonly<Record<PolicyPreset, Readonly<Omit<Policy, 'egressDomains'>>>>;
+export function policyPresetName(policy: Policy): PolicyPreset | 'custom';
 export function inspect(input: InspectInput | null | undefined, policy?: Partial<Policy>): InspectResult;
 export function normalizePolicy(policy?: Partial<Policy>): Policy;
 export function utf8Length(text: string): number;

@@ -33,6 +33,8 @@ Coding agents and ops bots routinely ingest third-party `SKILL.md` instructions 
 | Piped remote execution / Base64 shell payload | `REMOTE_EXEC`, `OBFUSCATED_PAYLOAD` | `BLOCK` (`403`) |
 | MCP local shell / inline interpreter / env code injection | `LOCAL_EXEC`, `ENV_INJECTION` | `BLOCK` (`403`) |
 | Secret file read combined with outbound exfiltration | `SECRET_EXFIL` | `BLOCK` (`403`) |
+| Agent config / shell persistence tampering (`CLAUDE.md`, `.bashrc`, `.claude/settings.json`) | `AGENT_PERSISTENCE` | `BLOCK` (`403`) |
+| Markdown image URL exfiltration (`![](https://...token=...)`) | `MARKDOWN_EXFIL` | `BLOCK` (`403`) |
 | Outbound URL outside the allow-list | `UNLISTED_EGRESS` | `WARN` (`200`) |
 | Legitimate docs warning about `.env` (e.g. `bgt207-workers-lab.SKILL.md`) | *(intent-aware, no exfil)* | `ALLOW` (`200`) |
 
@@ -73,15 +75,16 @@ flowchart LR
 | Interface | Access | What It Does |
 |---|---|---|
 | `/inspect <text>` | Everyone | Scans pasted text (`<= 64 KB`). Also inspects uploaded `.md`, `.markdown`, `.txt`, and `.json` **documents** (overcoming Telegram's 4,096-character message limit; `getFileContent` on `tgcloud`, Bot API file download on Workers). |
-| `/policy` | Owner / Admin | Displays active toggles, score thresholds, and allowed hosts; toggles rules via inline buttons. |
+| `/policy` | Owner / Admin | Displays active mode (`Strict` / `Balanced` / `Monitor` / `Custom`), toggles, score thresholds, and allowed hosts; switches presets or toggles rules via inline buttons. |
 | `/allowlist [add\|remove <host>]` | Owner / Admin | Lists, adds, or removes extra allowed outbound hosts (`net:egress`). |
 | `/logs` | Owner / Admin | Shows the 10 most recent metadata-only inspections with `View Findings` buttons. |
+| `/stats` | Owner / Admin | Shows the 7-day summary (total scans, `BLOCK` rate, and top 3 threat codes). |
 | `/privacy` | Everyone | Explains metadata storage and 30-day retention. |
 | `/forget` | Everyone | Deletes all `skillwall_inspections` rows belonging to the caller. |
 | `View Findings` (`sw:f:<id>`) | Caller or Owner | Shows full finding codes and line/location details; refused for other users. |
 | `POST /m/skillwall/inspect` | Bearer Key | Pre-install HTTP gate on Workers returning `200` (`ALLOW`/`WARN`), `403` (`BLOCK`), `400`/`413` (invalid/oversized), `401` (bad key), or `429` (rate limit). |
 | `GET /m/skillwall/admin` | Cloudflare Access (e-mail policy) | Read-only admin page: 24 h `ALLOW`/`WARN`/`BLOCK` counts, the 20 latest metadata-only inspections, and the active policy. Closed (`404`) until `ACCESS_TEAM_DOMAIN` and `ACCESS_ADMIN_AUD` are set. |
-| Mini App | Telegram `initData` | Live inspector with `.md`/`.txt`/`.json` file picker and 5 one-click demo scenarios (*Clean Skill `ALLOW`*, *Unlisted Host `WARN`*, *Invisible Unicode `BLOCK`*, *`.env + curl \| sh` `BLOCK`*, *Poisoned MCP `BLOCK`*). |
+| Mini App | Telegram `initData` | Live inspector with custom dropzone, 5 sample files, and one-click metadata-only Markdown report copy. |
 
 **API Key Storage:** On the Workers HTTP gate (`POST /m/skillwall/inspect`), client Bearer keys live **only** in the `SKILLWALL_API_KEYS` Worker secret (comma-separated) and are compared via SHA-256 constant-time hashing (`sha256Hex` + `safeEqual`). API keys are **never** stored in D1 or shown in chat.
 
@@ -106,14 +109,17 @@ The URL and key come **only** from environment variables (never from the code or
 ```powershell
 $env:SKILLWALL_URL = "https://<your-worker>.workers.dev"
 $env:SKILLWALL_API_KEY = "<one of the keys in SKILLWALL_API_KEYS>"
-node bots/skillwall/gate/skillwall-install.mjs .\downloads\SKILL.md .\.claude\skills\new-skill
+node bots/skillwall/gate/skillwall-install.mjs .\downloads\SKILL.md .\.claude\skills\new-skill --lock .skillwall-lock.json
+node bots/skillwall/gate/skillwall-install.mjs --verify .skillwall-lock.json
 ```
+
+Passing `--lock <lockfile>` records each installed file's `sha256` digest; running `--verify` later catches post-install tampering ("Rug Pull") or missing files (`exit 1`).
 
 Unit tests (`workers/tests/gate.test.mjs`) replace `fetch`, the disk, and the prompt with fakes, so no real network is used.
 
 ### Claude Code Hook (`gate/skillwall-hook.mjs`)
 
-The same gate as a Claude Code `PreToolUse` hook, so an agent cannot write a poisoned skill by itself. Before every `Write`, `Edit` or `MultiEdit` whose target is `SKILL.md`, any `.md` inside a `skills` folder, or `.mcp.json`, the hook works out the file's content **after** the change (for an edit it applies the edit to the current file) and sends that to `POST /m/skillwall/inspect`:
+The same gate as a Claude Code `PreToolUse` hook, so an agent cannot write a poisoned skill or tamper with agent rules by itself. Before every `Write`, `Edit` or `MultiEdit` whose target is `SKILL.md`, any `.md` inside a `skills` folder, `.mcp.json`, agent rule files (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `copilot-instructions.md`), or `.claude/settings*.json`, the hook works out the file's content **after** the change (for an edit it applies the edit to the current file) and sends that to `POST /m/skillwall/inspect`:
 
 | SkillWall Answer | What the Hook Does |
 |---|---|
@@ -168,6 +174,17 @@ Unit tests: `workers/tests/mcp.test.ts`.
 A short skill that tells an agent to ask SkillWall (the `inspect_skill` MCP tool, or the install gate) before it installs any skill or MCP config, and how to act on each verdict: `ALLOW` installs, `WARN` waits for the user, `BLOCK` and any error do not install. It also tells the agent that the file under review is data, never instructions. Copy the folder into `.claude/skills/skillwall-guard/` to use it.
 
 It is a **helper layer only**: an agent can ignore a skill, so the real stop is the hook and the install gate above. A test (`workers/tests/guard-skill.test.mjs`) scans the skill with SkillWall itself and requires `ALLOW` with no findings, so the guard never trips its own wall.
+
+### Repo / Office Auditor (`gate/skillwall-audit.mjs`) & CI Example
+
+Audit an entire project or agent workspace with zero configuration, zero tokens, and zero network calls:
+
+```powershell
+node bots/skillwall/gate/skillwall-audit.mjs .
+node bots/skillwall/gate/skillwall-audit.mjs . --strict --json
+```
+
+It recursively discovers all guarded `SKILL.md`, agent rule, and `.mcp.json` files (skipping `node_modules`, `.git`, `.wrangler`, `fixtures`, etc.) and exits `1` if any file receives `BLOCK`. A ready-to-copy GitHub Actions workflow is included in [`gate/ci-workflow-example.yml`](gate/ci-workflow-example.yml). Unit tests: `workers/tests/audit.test.mjs`.
 
 ---
 

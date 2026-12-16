@@ -190,3 +190,19 @@ test('as a real process: no settings means exit 2 for SKILL.md and exit 0 for ot
   const other = spawnSync(process.execPath, [script], { input: event('Write', { file_path: 'a.js', content: 'x' }), env, encoding: 'utf8' });
   assert.equal(other.status, 0);
 });
+
+test('agent rule files and .claude settings are also guarded by PreToolUse hook', () => {
+  for (const p of [
+    '/repo/CLAUDE.md',
+    '/repo/AGENTS.md',
+    '/repo/.cursorrules',
+    '/repo/.windsurfrules',
+    '/repo/.clinerules',
+    '/repo/.github/copilot-instructions.md',
+    '/repo/.claude/settings.json',
+    'C:\\repo\\.claude\\settings.local.json',
+  ]) {
+    assert.ok(isGuarded(p), `${p} should be guarded`);
+  }
+  assert.ok(!isGuarded('/repo/settings.json'), 'top-level settings.json outside .claude is not guarded');
+});

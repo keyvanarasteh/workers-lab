@@ -1,5 +1,5 @@
 import { api } from 'sdk';
-import { db, desc, eq } from 'sdk/db';
+import { db, desc, eq, gt } from 'sdk/db';
 import { allowlist, inspections } from '../schema.js';
 import { isAdmin, requireAdmin } from './engine/admin.js';
 import { createBot } from './engine/bot.js';
@@ -7,7 +7,7 @@ import { escapeHtml } from './engine/format.js';
 import { inlineKeyboard } from './engine/keyboard.js';
 import { rateLimit } from './engine/ratelimit.js';
 import { UserError } from './engine/validate.js';
-import { inspect, MAX_BYTES } from './scanner.js';
+import { inspect, MAX_BYTES, POLICY_PRESETS, policyPresetName } from './scanner.js';
 import {
   alertAdmins, decodeUtf8, formatFindings, formatResult, ICON,
   loadPolicy, nowSec, parseHost, recordInspection, savePolicy,
@@ -18,6 +18,7 @@ const TOGGLES = {
   br: 'blockRemoteExec',
   be: 'blockExfil',
   bj: 'blockInjection',
+  bp: 'blockPersistence',
 };
 
 const TOGGLE_LABELS = {
@@ -25,6 +26,14 @@ const TOGGLE_LABELS = {
   br: 'Uzaktan kod çalıştırma → BLOCK',
   be: 'Gizli dosya okuyup dışarı gönderme → BLOCK',
   bj: 'Prompt injection → BLOCK',
+  bp: 'Ajan kuralı / kalıcılık değişikliği → BLOCK',
+};
+
+const MODE_LABELS = {
+  strict: '🔒 Sıkı (Strict)',
+  balanced: '⚖️ Dengeli (Balanced)',
+  monitor: '👁️ Gözlem (Monitor)',
+  custom: '⚙️ Özel (Custom)',
 };
 
 const ERROR_TEXT = {
@@ -40,19 +49,29 @@ const INSPECT_HELP =
 
 function policyText(p) {
   const on = (b) => (b ? '🟢' : '⚪');
+  const mode = MODE_LABELS[policyPresetName(p)] || MODE_LABELS.custom;
   return [
     '<b>SkillWall politikası</b>',
+    `Mod: <b>${mode}</b>`,
     `${on(p.blockInvisible)} ${TOGGLE_LABELS.bi}`,
     `${on(p.blockRemoteExec)} ${TOGGLE_LABELS.br}`,
     `${on(p.blockExfil)} ${TOGGLE_LABELS.be}`,
     `${on(p.blockInjection)} ${TOGGLE_LABELS.bj}`,
+    `${on(p.blockPersistence)} ${TOGGLE_LABELS.bp}`,
     `Risk ≥ ${p.warnScore} → WARN, risk ≥ ${p.blockScore} → BLOCK`,
     `İzinli adresler: ${p.egressDomains.map((h) => `<code>${escapeHtml(h)}</code>`).join(', ')}`,
   ].join('\n');
 }
 
 const policyKeyboard = (p) =>
-  inlineKeyboard(Object.keys(TOGGLES).map((k) => [{ text: `${p[TOGGLES[k]] ? '🟢' : '⚪'} ${TOGGLE_LABELS[k]}`, data: `sw:p:${k}` }]));
+  inlineKeyboard([
+    [
+      { text: MODE_LABELS.strict, data: 'sw:m:strict' },
+      { text: MODE_LABELS.balanced, data: 'sw:m:balanced' },
+      { text: MODE_LABELS.monitor, data: 'sw:m:monitor' },
+    ],
+    ...Object.keys(TOGGLES).map((k) => [{ text: `${p[TOGGLES[k]] ? '🟢' : '⚪'} ${TOGGLE_LABELS[k]}`, data: `sw:p:${k}` }]),
+  ]);
 
 async function inspectAndReply(userId, reply, name, content) {
   if (!(await rateLimit(`sw:tg:${userId}`, 20, 3600))) {
@@ -160,6 +179,49 @@ export const commands = {
       });
     },
   },
+  stats: {
+    description: 'Son 7 gün tehdit özeti (admin)',
+    run: async ({ userId, reply }) => {
+      await requireAdmin(userId);
+      const since = nowSec() - 7 * 86_400 - 1;
+      const rows = await db.select().from(inspections).where(gt(inspections.createdAt, since)).all();
+      if (!rows.length) return reply('Son 7 günde henüz tarama yok.');
+      let allow = 0;
+      let warn = 0;
+      let block = 0;
+      const counts = new Map();
+      for (const r of rows) {
+        if (r.decision === 'ALLOW') allow += 1;
+        else if (r.decision === 'WARN') warn += 1;
+        else if (r.decision === 'BLOCK') block += 1;
+        let list = [];
+        try {
+          list = JSON.parse(r.findings);
+        } catch {
+          list = [];
+        }
+        const seen = new Set();
+        for (const f of list) {
+          const code = String(f?.code ?? '');
+          if (!code || code === 'SECRET_PATH_MENTION' || seen.has(code)) continue;
+          seen.add(code);
+          counts.set(code, (counts.get(code) ?? 0) + 1);
+        }
+      }
+      const total = rows.length;
+      const blockPct = Math.round((block / total) * 100);
+      const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+      const out = [
+        '📊 <b>SkillWall — Son 7 Gün Özeti</b>',
+        `Toplam: <b>${total}</b> (✅ ${allow} · ⚠️ ${warn} · ⛔ ${block} — %${blockPct} BLOCK)`,
+      ];
+      if (top.length) {
+        out.push('', '<b>En sık yakalanan tehditler</b>');
+        for (const [code, n] of top) out.push(`• <code>${escapeHtml(code)}</code>: ${n}`);
+      }
+      return reply(out.join('\n'));
+    },
+  },
 };
 
 export const bot = createBot({
@@ -187,6 +249,15 @@ export const bot = createBot({
       p[key] = !p[key];
       await savePolicy(p, userId);
       return reply(`Kaydedildi.\n\n${policyText(p)}`, { reply_markup: policyKeyboard(p) });
+    },
+    'sw:m:': async ({ userId, rest, reply }) => {
+      if (!(await isAdmin(userId))) return reply('Admins only.');
+      const preset = POLICY_PRESETS[rest];
+      if (!preset) return;
+      const p = await loadPolicy();
+      const next = { ...p, ...preset, egressDomains: p.egressDomains };
+      await savePolicy(next, userId);
+      return reply(`Kaydedildi.\n\n${policyText(next)}`, { reply_markup: policyKeyboard(next) });
     },
   },
 });

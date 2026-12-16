@@ -25,6 +25,12 @@ export const tr = {
   sw_p_br: 'Uzaktan kod çalıştırma → BLOCK',
   sw_p_be: 'Gizli dosya okuyup dışarı gönderme → BLOCK',
   sw_p_bj: 'Prompt injection → BLOCK',
+  sw_p_bp: 'Ajan kuralı / kalıcılık değişikliği → BLOCK',
+  sw_p_mode: 'Mod: <b>{mode}</b>',
+  sw_mode_strict: '🔒 Sıkı (Strict)',
+  sw_mode_balanced: '⚖️ Dengeli (Balanced)',
+  sw_mode_monitor: '👁️ Gözlem (Monitor)',
+  sw_mode_custom: '⚙️ Özel (Custom)',
   sw_p_scores: 'Risk ≥ {warn} → WARN, risk ≥ {block} → BLOCK',
   sw_p_hosts: 'İzinli adresler',
   sw_saved: 'Kaydedildi',
@@ -33,6 +39,9 @@ export const tr = {
   sw_allow_removed: '<code>{host}</code> izin listesinden çıkarıldı.',
   sw_logs_title: 'Son taramalar',
   sw_logs_empty: 'Henüz tarama yok.',
+  sw_stats_title: 'SkillWall — Son 7 Gün Özeti',
+  sw_stats_empty: 'Son 7 günde henüz tarama yok.',
+  sw_stats_top: 'En sık yakalanan tehditler',
 };
 
 export const en: typeof tr = {
@@ -62,6 +71,12 @@ export const en: typeof tr = {
   sw_p_br: 'Remote code execution → BLOCK',
   sw_p_be: 'Read a secret and send it out → BLOCK',
   sw_p_bj: 'Prompt injection → BLOCK',
+  sw_p_bp: 'Agent config / persistence tamper → BLOCK',
+  sw_p_mode: 'Mode: <b>{mode}</b>',
+  sw_mode_strict: '🔒 Strict',
+  sw_mode_balanced: '⚖️ Balanced',
+  sw_mode_monitor: '👁️ Monitor',
+  sw_mode_custom: '⚙️ Custom',
   sw_p_scores: 'Risk ≥ {warn} → WARN, risk ≥ {block} → BLOCK',
   sw_p_hosts: 'Allowed hosts',
   sw_saved: 'Saved',
@@ -70,4 +85,7 @@ export const en: typeof tr = {
   sw_allow_removed: '<code>{host}</code> removed from the allow-list.',
   sw_logs_title: 'Recent inspections',
   sw_logs_empty: 'No inspections yet.',
+  sw_stats_title: 'SkillWall — Last 7 Days',
+  sw_stats_empty: 'No inspections in the last 7 days.',
+  sw_stats_top: 'Top threats',
 };

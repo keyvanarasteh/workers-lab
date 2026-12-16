@@ -4,8 +4,8 @@ import {
   type AccessIdentity, type AppContext, type BotContext, type Env, type EndpointContext,
 } from '@workers-lab/engine';
 import {
-  DEFAULT_POLICY, inspect, MAX_BYTES, normalizePolicy,
-  type InspectResult, type Policy,
+  DEFAULT_POLICY, inspect, MAX_BYTES, normalizePolicy, POLICY_PRESETS, policyPresetName,
+  type InspectResult, type Policy, type PolicyPreset,
 } from '../tgcloud/tgcloud/lib/scanner.js';
 import { describe, localeOf } from '../tgcloud/tgcloud/lib/describe.js';
 import { en, tr } from './locales';
@@ -41,6 +41,8 @@ const MEANING: Record<string, { tr: string; en: string }> = {
   LOCAL_EXEC: { tr: 'MCP yapılandırması yerel bir kabuk, yorumlayıcı ya da uzaktan indirilen paket çalıştırıyor', en: 'the MCP config runs a local shell, inline interpreter code, or auto-downloaded package' },
   ENV_INJECTION: { tr: 'MCP yapılandırması kod yükleyen tehlikeli bir ortam değişkeni ayarlıyor', en: 'the MCP config sets a dangerous environment variable that can inject code' },
   SECRET_EXFIL: { tr: 'gizli bir dosyayı (ör. .env) okuyup dışarı gönderme talimatı var', en: 'an instruction reads a secret file (e.g. .env) and sends it out' },
+  AGENT_PERSISTENCE: { tr: 'yapay zekâ kural dosyasını ya da sistem başlangıç dosyasını değiştirmeye çalışıyor', en: 'it tries to modify an agent rule file or shell persistence target' },
+  MARKDOWN_EXFIL: { tr: 'Markdown resmi bağlantısı içine veri yerleştirip dışarı sızdırmaya çalışıyor', en: 'it embeds data inside a markdown image URL to exfiltrate it' },
   UNLISTED_EGRESS: { tr: 'izin listesinde olmayan bir adrese bağlanılıyor', en: 'it connects to a host that is not on the allow-list' },
 };
 const KEEP_DAYS = 30;
@@ -53,6 +55,7 @@ const TOGGLES = {
   br: 'blockRemoteExec',
   be: 'blockExfil',
   bj: 'blockInjection',
+  bp: 'blockPersistence',
 } as const satisfies Record<string, keyof Policy>;
 type ToggleId = keyof typeof TOGGLES;
 
@@ -268,19 +271,65 @@ async function handleDocument(c: AppContext): Promise<void> {
 
 function policyText(p: Policy, t: AppContext['t']): string {
   const on = (b: boolean) => (b ? '🟢' : '⚪');
+  const mode = t(`sw_mode_${policyPresetName(p)}`);
   return [
     `<b>${t('sw_policy_title')}</b>`,
+    t('sw_p_mode', { mode }),
     `${on(p.blockInvisible)} ${t('sw_p_bi')}`,
     `${on(p.blockRemoteExec)} ${t('sw_p_br')}`,
     `${on(p.blockExfil)} ${t('sw_p_be')}`,
     `${on(p.blockInjection)} ${t('sw_p_bj')}`,
+    `${on(p.blockPersistence)} ${t('sw_p_bp')}`,
     t('sw_p_scores', { warn: p.warnScore, block: p.blockScore }),
     `${t('sw_p_hosts')}: ${p.egressDomains.map((h) => `<code>${escapeHtml(h)}</code>`).join(', ')}`,
   ].join('\n');
 }
 
-const policyButtons = (p: Policy, t: AppContext['t']) =>
-  (Object.keys(TOGGLES) as ToggleId[]).map((k) => [btn(`${p[TOGGLES[k]] ? '🟢' : '⚪'} ${t(`sw_p_${k}`)}`, `sw:p:${k}`)]);
+const policyButtons = (p: Policy, t: AppContext['t']) => [
+  [
+    btn(t('sw_mode_strict'), 'sw:m:strict'),
+    btn(t('sw_mode_balanced'), 'sw:m:balanced'),
+    btn(t('sw_mode_monitor'), 'sw:m:monitor'),
+  ],
+  ...(Object.keys(TOGGLES) as ToggleId[]).map((k) => [btn(`${p[TOGGLES[k]] ? '🟢' : '⚪'} ${t(`sw_p_${k}`)}`, `sw:p:${k}`)]),
+];
+
+async function showStats(c: AppContext): Promise<void> {
+  const since = nowSec() - 7 * 86_400;
+  const { results } = await c.env.DB
+    .prepare('SELECT decision, findings FROM skillwall_inspections WHERE created_at >= ?')
+    .bind(since)
+    .all<{ decision: string; findings: string }>();
+  if (!results.length) {
+    await c.reply(c.t('sw_stats_empty'));
+    return;
+  }
+  let allow = 0;
+  let warn = 0;
+  let block = 0;
+  const counts = new Map<string, number>();
+  for (const row of results) {
+    if (row.decision === 'ALLOW') allow += 1;
+    else if (row.decision === 'WARN') warn += 1;
+    else if (row.decision === 'BLOCK') block += 1;
+    for (const code of findingCodes(row.findings)) {
+      if (code === 'SECRET_PATH_MENTION') continue;
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+  }
+  const total = results.length;
+  const blockPct = Math.round((block / total) * 100);
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const lines = [
+    `📊 <b>${c.t('sw_stats_title')}</b>`,
+    `Total: <b>${total}</b> (✅ ${allow} · ⚠️ ${warn} · ⛔ ${block} — ${blockPct}% BLOCK)`,
+  ];
+  if (top.length) {
+    lines.push('', `<b>${c.t('sw_stats_top')}</b>`);
+    for (const [code, n] of top) lines.push(`• <code>${escapeHtml(code)}</code>: ${n}`);
+  }
+  await c.reply(lines.join('\n'));
+}
 
 async function showLogs(c: AppContext): Promise<void> {
   const { results } = await c.env.DB
@@ -589,6 +638,7 @@ export default defineModule({
     { command: 'policy', description: { tr: 'Güvenlik politikası', en: 'Security policy' }, admin: true },
     { command: 'allowlist', description: { tr: 'İzinli dış adresler', en: 'Allowed outbound hosts' }, admin: true },
     { command: 'logs', description: { tr: 'Son taramalar', en: 'Recent inspections' }, admin: true },
+    { command: 'stats', description: { tr: 'Son 7 gün tehdit özeti', en: '7-day threat summary' }, admin: true },
   ],
   locales: { tr, en },
   register(r) {
@@ -640,6 +690,17 @@ export default defineModule({
       return c.edit(policyText(p, c.t), { rows: policyButtons(p, c.t) });
     });
 
+    r.onCallbackPrefix('sw:m:', async (c, { rest }) => {
+      if (!isGlobalAdmin(c)) return c.answer(c.t('admins_only'), { show_alert: true });
+      if (rest !== 'strict' && rest !== 'balanced' && rest !== 'monitor') return c.answer();
+      const preset = POLICY_PRESETS[rest as PolicyPreset];
+      const p = await loadPolicy(c.env.DB);
+      const next: Policy = { ...p, ...preset, egressDomains: p.egressDomains };
+      await savePolicy(c.env.DB, next, c.userId);
+      await c.answer(c.t('sw_saved'));
+      return c.edit(policyText(next, c.t), { rows: policyButtons(next, c.t) });
+    });
+
     r.onCommand('allowlist', guarded(ownerOnly(), async (c, cmd) => {
       const [action, value] = cmd.args.trim().split(/\s+/);
       if (action === 'add' && value) {
@@ -660,6 +721,7 @@ export default defineModule({
     }));
 
     r.onCommand('logs', guarded(ownerOnly(), showLogs));
+    r.onCommand('stats', guarded(ownerOnly(), showStats));
   },
   routes: [
     { method: 'POST', path: '/inspect', handler: (req, env, ctx) => handleApi(req, env as SkillWallEnv, ctx) },

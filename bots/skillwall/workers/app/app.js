@@ -42,6 +42,8 @@ const TEXT = {
     hidden_title: 'Gizli Unicode Metni Çözüldü',
     caps_title: 'İstenen yetkiler',
     findings_title: 'Bulgular',
+    copy_report: 'Güvenlik Raporunu Kopyala',
+    copied_report: 'Rapor kopyalandı ✓',
     clean_findings: 'Şüpheli bir şey bulunmadı.',
     risk_label: 'Risk',
     line_label: 'satır',
@@ -83,6 +85,8 @@ const TEXT = {
     hidden_title: 'Decoded Hidden Unicode Text',
     caps_title: 'Requested capabilities',
     findings_title: 'Findings',
+    copy_report: 'Copy Security Report',
+    copied_report: 'Report copied ✓',
     clean_findings: 'Nothing suspicious found.',
     risk_label: 'Risk',
     line_label: 'line',
@@ -115,8 +119,33 @@ const CODE_MEANING = {
   LOCAL_EXEC: { tr: 'MCP tanımı yerel kabuk, satır içi kod veya otomatik paket çalıştırıyor.', en: 'The MCP config runs a local shell, inline interpreter code, or an auto-downloaded package.' },
   ENV_INJECTION: { tr: 'MCP tanımı kod enjeksiyonuna yol açabilecek tehlikeli bir ortam değişkeni ayarlıyor.', en: 'The MCP config sets a dangerous environment variable that can inject code.' },
   SECRET_EXFIL: { tr: 'Gizli dosya okuyup dışarı gönderme talimatı var.', en: 'An instruction reads a secret file and sends it to an external host.' },
+  AGENT_PERSISTENCE: { tr: 'Ajan kural dosyasını veya sistem kalıcılık ayarını değiştirmeye çalışıyor.', en: 'Attempts to modify an agent rule file or shell persistence target.' },
+  MARKDOWN_EXFIL: { tr: 'Markdown resmi bağlantısı üzerinden veri sızdırmaya çalışıyor.', en: 'Attempts to exfiltrate data through a markdown image URL.' },
   UNLISTED_EGRESS: { tr: 'İzin listesi dışındaki bir adrese bağlantı içeriyor.', en: 'References an outbound host outside the allow-list.' },
 };
+
+let lastReport = '';
+
+function buildMarkdownReport(r) {
+  const kb = (Number(r.size || 0) / 1024).toFixed(1);
+  const shown = (Array.isArray(r.findings) ? r.findings : []).filter((f) => f.code !== 'SECRET_PATH_MENTION');
+  const caps = Array.isArray(r.capabilities) && r.capabilities.length ? r.capabilities.join(', ') : 'none';
+  const lines = [
+    `### SkillWall Security Report — ${r.decision}`,
+    `- **File:** \`${r.name}\` (${r.kind}, ${kb} KB)`,
+    `- **Risk Score:** ${Math.max(0, Math.min(100, Number(r.riskScore || 0)))}/100`,
+    `- **Capabilities:** ${caps}`,
+  ];
+  if (shown.length) {
+    lines.push('- **Findings:**');
+    for (const f of shown.slice(0, 20)) {
+      lines.push(`  - \`${f.code}\` (${formatPlace(f)}): ${f.text || f.detail}`);
+    }
+  } else {
+    lines.push('- **Findings:** none');
+  }
+  return lines.join('\n');
+}
 
 const DEMOS = {
   clean: {
@@ -257,6 +286,8 @@ function renderResult(r) {
     }
   }
 
+  lastReport = buildMarkdownReport(r);
+  $('copy-report-btn').textContent = t('copy_report');
   $('result').hidden = false;
   $('result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -308,6 +339,7 @@ async function onFileSelected(e) {
 async function onSubmit(e) {
   e.preventDefault();
   showError('');
+  lastReport = '';
   $('result').className = 'card';
   $('result').hidden = true;
 
@@ -371,6 +403,7 @@ function init() {
   $('inspect-form').addEventListener('submit', onSubmit);
   $('clear-btn').addEventListener('click', () => {
     showError('');
+    lastReport = '';
     $('result').className = 'card';
     $('result').hidden = true;
     $('file-input').value = '';
@@ -378,6 +411,31 @@ function init() {
     $('name-input').value = 'SKILL.md';
     $('kind-select').value = 'skill';
     $('content-input').value = '';
+  });
+  $('copy-report-btn').addEventListener('click', async () => {
+    if (!lastReport) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(lastReport);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = lastReport;
+        ta.setAttribute('readonly', '');
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      const btn = $('copy-report-btn');
+      btn.textContent = t('copied_report');
+      setTimeout(() => {
+        if ($('copy-report-btn').textContent === t('copied_report')) {
+          $('copy-report-btn').textContent = t('copy_report');
+        }
+      }, 2000);
+    } catch {
+      /* ignore clipboard refusal */
+    }
   });
 }
 

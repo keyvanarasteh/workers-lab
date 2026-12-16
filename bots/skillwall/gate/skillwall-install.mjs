@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // SkillWall pre-install gate (plain Node 18+, no dependencies).
 //
-//   node skillwall-install.mjs <file> <target-folder>
+//   node skillwall-install.mjs <file> <target-folder> [--lock <lockfile>]
+//   node skillwall-install.mjs --verify [<lockfile>]
 //
 // Sends the file to POST <SKILLWALL_URL>/m/skillwall/inspect with "Authorization: Bearer <SKILLWALL_API_KEY>"
 // and writes exactly the scanned bytes into <target-folder> only when SkillWall allows it:
@@ -59,6 +60,93 @@ async function askYesNo(question) {
   }
 }
 
+/** Parses CLI args into `{ verify, lockFile, positional }`. */
+function parseArgs(argv) {
+  let verify = false;
+  let lockFile = null;
+  const positional = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--verify') {
+      verify = true;
+    } else if (a === '--lock') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) return { error: 'Missing path after --lock.' };
+      lockFile = next;
+      i += 1;
+    } else if (a.startsWith('--lock=')) {
+      lockFile = a.slice('--lock='.length);
+      if (!lockFile) return { error: 'Missing path after --lock=.' };
+    } else if (a.startsWith('--')) {
+      return { error: `Unknown flag: ${a}` };
+    } else {
+      positional.push(a);
+    }
+  }
+  return { verify, lockFile, positional };
+}
+
+/**
+ * Verifies installed skill/MCP files against SHA-256 digests saved in a lockfile (Rug Pull detection).
+ * @returns {Promise<number>} an EXIT code
+ */
+export async function verifyLock(lockPath = '.skillwall-lock.json', deps = {}) {
+  const {
+    read = (p) => readFile(p),
+    log = (s) => console.log(s),
+    error = (s) => console.error(s),
+  } = deps;
+
+  let raw;
+  try {
+    raw = await read(lockPath);
+  } catch (e) {
+    error(`Cannot read lockfile ${lockPath}: ${e?.code ?? e?.message ?? e}`);
+    return EXIT.ERROR;
+  }
+
+  let data;
+  try {
+    const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : Buffer.from(raw).toString('utf8');
+    data = JSON.parse(text);
+  } catch {
+    error(`Invalid JSON in lockfile ${lockPath}.`);
+    return EXIT.ERROR;
+  }
+  if (!data || typeof data !== 'object' || !data.files || typeof data.files !== 'object' || Array.isArray(data.files)) {
+    error(`Malformed lockfile ${lockPath}: expected { files: { ... } }.`);
+    return EXIT.ERROR;
+  }
+
+  const entries = Object.entries(data.files);
+  if (entries.length === 0) {
+    log(`Lockfile ${lockPath} has 0 files.`);
+    return EXIT.INSTALLED;
+  }
+
+  let failures = 0;
+  for (const [filePath, meta] of entries) {
+    const expected = typeof meta?.sha256 === 'string' ? meta.sha256.toLowerCase() : '';
+    let bytes;
+    try {
+      const r = await read(filePath);
+      bytes = Buffer.isBuffer(r) ? r : Buffer.from(r);
+    } catch {
+      error(`MISSING  ${filePath}`);
+      failures += 1;
+      continue;
+    }
+    const actual = createHash('sha256').update(bytes).digest('hex');
+    if (actual === expected) {
+      log(`OK  ${filePath}  ${actual.slice(0, 12)}`);
+    } else {
+      error(`MODIFIED (Rug Pull!)  ${filePath}  expected ${expected.slice(0, 12) || '?'} got ${actual.slice(0, 12)}`);
+      failures += 1;
+    }
+  }
+  return failures === 0 ? EXIT.INSTALLED : EXIT.REFUSED;
+}
+
 /**
  * The whole gate, with every side effect injectable so tests need no network or disk.
  * @returns {Promise<number>} an EXIT code
@@ -68,6 +156,8 @@ export async function run(argv, deps = {}) {
     env = process.env,
     fetch: doFetch = globalThis.fetch,
     read = (p) => readFile(p),
+    readLock = (p) => readFile(p, 'utf8'),
+    writeLock = (p, text) => writeFile(p, text, 'utf8'),
     install = async (bytes, name, dir) => {
       await mkdir(dir, { recursive: true });
       const dest = join(dir, name);
@@ -79,9 +169,19 @@ export async function run(argv, deps = {}) {
     error = (s) => console.error(s),
   } = deps;
 
-  const [file, target] = argv;
+  const parsed = parseArgs(argv);
+  if (parsed.error) {
+    error(parsed.error);
+    return EXIT.USAGE;
+  }
+  if (parsed.verify) {
+    const lockPath = parsed.positional[0] || '.skillwall-lock.json';
+    return verifyLock(lockPath, { read, log, error });
+  }
+
+  const [file, target] = parsed.positional;
   if (!file || !target) {
-    error('Usage: node skillwall-install.mjs <file> <target-folder>');
+    error('Usage: node skillwall-install.mjs <file> <target-folder> [--lock <lockfile>]');
     return EXIT.USAGE;
   }
   const url = gateUrl(env.SKILLWALL_URL);
@@ -179,6 +279,22 @@ export async function run(argv, deps = {}) {
   try {
     const dest = await install(bytes, name, target);
     log(`Installed: ${dest} (sha256 ${sha256})`);
+    if (parsed.lockFile) {
+      let lock = { version: 1, files: {} };
+      try {
+        const prev = await readLock(parsed.lockFile);
+        const obj = JSON.parse(prev);
+        if (obj && typeof obj === 'object' && obj.files && typeof obj.files === 'object') {
+          lock = { version: 1, files: { ...obj.files } };
+        }
+      } catch (e) {
+        if (e?.code !== 'ENOENT') throw e;
+      }
+      const key = String(dest).replace(/\\/g, '/');
+      lock.files[key] = { sha256, name, kind: kindOf(file), installedAt: new Date().toISOString() };
+      await writeLock(parsed.lockFile, JSON.stringify(lock, null, 2) + '\n');
+      log(`Lock updated: ${parsed.lockFile}`);
+    }
     return EXIT.INSTALLED;
   } catch (e) {
     error(`Write failed: ${e?.code ?? e?.message ?? e}`);
