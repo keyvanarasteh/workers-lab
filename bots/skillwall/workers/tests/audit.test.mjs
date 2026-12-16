@@ -74,3 +74,15 @@ test('bots/skillwall/agent passes skillwall-audit with exit 0 and zero BLOCKs', 
   assert.equal(code, 0);
   assert.ok(out.some((l) => /1 ALLOW, 0 WARN, 0 BLOCK/.test(l)));
 });
+
+test('repository root passes skillwall-audit with AGENTS.md ALLOW and zero BLOCKs', async () => {
+  const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
+  const report = await auditDirectory(repoRoot);
+  assert.equal(report.block, 0);
+  assert.equal(report.warn, 0);
+  assert.equal(report.errors, 0);
+  const agents = report.results.find((r) => r.rel === 'AGENTS.md');
+  assert.ok(agents, 'AGENTS.md should be audited at repo root');
+  assert.equal(agents.decision, 'ALLOW');
+  assert.deepEqual(agents.findingCodes, []);
+});
