@@ -52,12 +52,16 @@ export async function syncDomainCt(
   const entries = await fetchCtSubdomains(rootDomain, 40);
   if (!entries.length) return { total: 0, added: [] };
   const now = nowSec();
-  const values = entries.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
-  const binds = entries.flatMap((item) => [chatId, rootDomain, item.subdomain, item.issuer, 'new', now]);
-  const inserted = await c.env.DB.prepare(
-    `INSERT OR IGNORE INTO ct_subdomains (chat_id, root_domain, subdomain, issuer, status, first_seen_at) VALUES ${values} RETURNING subdomain`,
-  ).bind(...binds).all<{ subdomain: string }>();
-  const added = inserted.results.map((row) => row.subdomain);
+  const added: string[] = [];
+  for (let offset = 0; offset < entries.length; offset += 10) {
+    const batch = entries.slice(offset, offset + 10);
+    const values = batch.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+    const binds = batch.flatMap((item) => [chatId, rootDomain, item.subdomain, item.issuer, 'new', now]);
+    const inserted = await c.env.DB.prepare(
+      `INSERT OR IGNORE INTO ct_subdomains (chat_id, root_domain, subdomain, issuer, status, first_seen_at) VALUES ${values} RETURNING subdomain`,
+    ).bind(...binds).all<{ subdomain: string }>();
+    added.push(...inserted.results.map((row) => row.subdomain));
+  }
   for (let i = 0; i < added.length; i += 10) {
     const payload: CtAlertPayload = { chatId, rootDomain, subdomains: added.slice(i, i + 10) };
     if (c.enqueue) await c.enqueue('ct_alert', payload);
@@ -83,8 +87,8 @@ export async function sendCtAlert(input: unknown, c: TaskContext): Promise<void>
 
   const lines = payload.subdomains.map((s) => `• <code>${escapeHtml(s)}</code>`);
   const text =
-    `<b>New CT Subdomains Detected</b> (<code>${escapeHtml(payload.rootDomain)}</code>)\\n\\n` +
-    lines.join('\\n');
+    `<b>New CT Subdomains Detected</b> (<code>${escapeHtml(payload.rootDomain)}</code>)\n\n` +
+    lines.join('\n');
 
   try {
     await c.api.sendMessage({
