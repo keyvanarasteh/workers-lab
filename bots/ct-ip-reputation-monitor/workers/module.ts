@@ -17,6 +17,7 @@ const RETENTION_SEC = 7 * 86_400;
 export interface CtAlertPayload {
   chatId: number;
   rootDomain: string;
+  rootDomainId?: number;
   subdomains: string[];
 }
 
@@ -51,6 +52,7 @@ export async function syncDomainCt(
 ): Promise<{ total: number; added: string[] }> {
   const entries = await fetchCtSubdomains(rootDomain, 40);
   if (!entries.length) return { total: 0, added: [] };
+  const root = await c.env.DB.prepare('SELECT id FROM ct_domains WHERE chat_id = ? AND root_domain = ?').bind(chatId, rootDomain).first<{ id: number }>();
   const now = nowSec();
   const added: string[] = [];
   for (let offset = 0; offset < entries.length; offset += 10) {
@@ -63,7 +65,7 @@ export async function syncDomainCt(
     added.push(...inserted.results.map((row) => row.subdomain));
   }
   for (let i = 0; i < added.length; i += 10) {
-    const payload: CtAlertPayload = { chatId, rootDomain, subdomains: added.slice(i, i + 10) };
+    const payload: CtAlertPayload = { chatId, rootDomain, rootDomainId: root?.id, subdomains: added.slice(i, i + 10) };
     if (c.enqueue) await c.enqueue('ct_alert', payload);
     else if (c.env.TASKS) await c.env.TASKS.send({ name: 'ct_alert', input: payload, enqueuedAt: now });
     else throw new Error('CT alert queue is not configured');
@@ -95,7 +97,7 @@ export async function sendCtAlert(input: unknown, c: TaskContext): Promise<void>
       chat_id: payload.chatId,
       text,
       parse_mode: 'HTML',
-      reply_markup: inlineKeyboard([[{ text: 'Acknowledge All', data: `ct:ackdom:${payload.rootDomain.slice(0, 48)}` }]]),
+      reply_markup: inlineKeyboard([[{ text: 'Acknowledge All', data: `ct:ackdom:${payload.rootDomainId ?? 0}` }]]),
     });
   } catch (err) {
     if (err instanceof TelegramError && err.retryAfter) {
@@ -223,8 +225,15 @@ export default defineModule({
       let cached = true;
       if (!report) {
         cached = false;
-        report = await lookupPublicIpReputation(ip);
-        await tryPutCache(c.env.CACHE, `${IP_CACHE_PREFIX}${ip}`, JSON.stringify(report), IP_CACHE_TTL_SEC);
+        try {
+          report = await lookupPublicIpReputation(ip);
+        } catch (err) {
+          await c.env.DB.prepare('UPDATE ct_ip_quotas SET count = MAX(0, count - 1) WHERE user_id = ? AND day_key = ?').bind(c.userId, utcDayKey()).run();
+          throw err;
+        }
+        if (report.org !== 'RDAP unavailable') {
+          await tryPutCache(c.env.CACHE, `${IP_CACHE_PREFIX}${ip}`, JSON.stringify(report), IP_CACHE_TTL_SEC);
+        }
       }
 
       await c.env.DB
@@ -275,12 +284,14 @@ export default defineModule({
     r.onCallbackPrefix('ct:ackdom:', async (c, { rest }) => {
       if (!isGlobalAdmin(c)) return c.answer(c.t('admins_only'), { show_alert: true });
       if (c.chatId == null) return c.answer('Chat required.', { show_alert: true });
-      await c.env.DB
-        .prepare('UPDATE ct_subdomains SET status = ? WHERE chat_id = ? AND root_domain = ? AND status = ?')
-        .bind('acked', c.chatId, rest, 'new')
-        .run();
+      const rootId = Number(rest);
+      if (!Number.isInteger(rootId) || rootId <= 0) return c.answer('Invalid root domain id.', { show_alert: true });
+      const root = await c.env.DB.prepare('SELECT root_domain FROM ct_domains WHERE id = ? AND chat_id = ?').bind(rootId, c.chatId).first<{ root_domain: string }>();
+      if (!root) return c.answer('Domain not found.', { show_alert: true });
+      await c.env.DB.prepare('UPDATE ct_subdomains SET status = ? WHERE chat_id = ? AND root_domain = ? AND status = ?')
+        .bind('acked', c.chatId, root.root_domain, 'new').run();
       await c.answer('All acknowledged.');
-      return c.reply(`All new subdomains for <code>${escapeHtml(rest)}</code> marked <b>acked</b>.`);
+      return c.reply(`All new subdomains for <code>${escapeHtml(root.root_domain)}</code> marked <b>acked</b>.`);
     });
   },
   schedules: {
