@@ -1,5 +1,6 @@
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { parse } from 'jsonc-parser';
 import { Cron } from 'croner';
@@ -22,13 +23,19 @@ export async function handlers(root) {
   return { message: await load('message'), callback_query: await load('callback_query') };
 }
 
+/** Runs the bot's own tasks/setup, like `tgcloud run tasks/setup`. Without LOCAL_ADMIN=1 nobody is admin. */
+export async function setup(root, owner, localAdmin) {
+  const task = await import(new URL('tgcloud/tasks/setup.js', root));
+  await task.default({ adminIds: localAdmin === '1' ? [owner] : [] });
+}
+
 export async function poll(call, dispatch, offset) {
   const updates = await call('getUpdates', { offset, timeout: 3, allowed_updates: ['message', 'callback_query'] });
   for (const update of updates) {
     try {
       await dispatch(update);
-    } catch {
-      console.error('Handler failed. Check the local SDK subset and tests.');
+    } catch (e) {
+      console.error('Handler failed:', e?.message);
     }
     offset = update.update_id + 1;
   }
@@ -39,7 +46,7 @@ async function main(slug) {
   if (!/^(_template|[a-z0-9][a-z0-9-]*)$/.test(slug ?? '')) throw Error('Usage: npm run dev:tgcloud -- <slug>');
   const root = new URL('../../bots/' + slug + '/tgcloud/', import.meta.url);
   const read = (file) => readFileSync(new URL(file, root), 'utf8');
-  const { BOT_TOKEN, TEST_USER_ID } = parseEnv(read('.dev.vars.local'));
+  const { BOT_TOKEN, TEST_USER_ID, LOCAL_ADMIN } = parseEnv(read('.dev.vars.local'));
   const owner = Number(TEST_USER_ID);
   if (!Number.isSafeInteger(owner) || owner <= 0 || !/^\d+:[\w-]+$/.test(BOT_TOKEN ?? ''))
     throw Error('Invalid BOT_TOKEN or TEST_USER_ID');
@@ -55,6 +62,8 @@ async function main(slug) {
   register();
   const dispatch = connect(owner, call);
   const bot = await handlers(root);
+  await setup(root, owner, LOCAL_ADMIN);
+  console.log('Admin: ' + (LOCAL_ADMIN === '1' ? 'your test account' : 'nobody (set LOCAL_ADMIN=1 to test admin commands)'));
   for (const { task, cron } of Object.values(config.schedules ?? {})) {
     new Cron(cron, { timezone: 'UTC' }, () => tasks.enqueue(task).catch(() => console.error('Schedule failed')));
   }
@@ -69,7 +78,8 @@ async function main(slug) {
   }
 }
 
-if (import.meta.main)
+// import.meta.main needs Node 24; the lab accepts 22.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
   main(process.argv[2]).catch((e) => {
     const known = ['Usage:', 'Webhook active.', 'Invalid BOT_TOKEN', 'Invalid tgcloud', 'Telegram connection failed'];
     console.error(

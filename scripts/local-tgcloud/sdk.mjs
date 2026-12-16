@@ -20,7 +20,7 @@ function store(bucket) {
   return {
     async get(k) {
       const r = read(k);
-      return r && JSON.parse(r.value);
+      return r ? JSON.parse(r.value) : null;
     },
     async set(k, v, o) {
       return write(k, v, expiry(o));
@@ -58,8 +58,8 @@ export async function drain(run) {
     const { name, input } = JSON.parse(row.value);
     try {
       await run(name, input);
-    } catch {
-      console.error('Task failed:', name);
+    } catch (e) {
+      console.error('Task failed:', name, '-', e?.message);
     }
   }
 }
@@ -71,11 +71,12 @@ export function connect(owner, call) {
       get: (_, method) => async (params) => {
         if (
           method === 'answerCallbackQuery' ||
+          method === 'setMyCommands' ||
           (['sendMessage', 'editMessageText', 'editMessageReplyMarkup', 'deleteMessage'].includes(method) &&
             params.chat_id === owner)
         )
           return call(method, params);
-        throw Error('Unsupported Bot API method or destination');
+        throw Error('Unsupported Bot API method or destination: ' + String(method));
       },
     },
   );

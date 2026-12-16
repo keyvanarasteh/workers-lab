@@ -45,4 +45,5 @@ Prefer `tgcloud` (`cache.incr`, `schema.js`, `db`, scheduled tasks) for static c
 `npm run dev:tgcloud -- <slug>` loads the unchanged handlers through Node module hooks in
 `scripts/local-tgcloud/main.mjs`. The local SDK uses owner-only private polling, a SQLite subset,
 persisted tasks and UTC Cron jobs. The runner requires trusted local code and a dedicated test bot.
+It runs the project's `tasks/setup` at start; nobody is admin unless `LOCAL_ADMIN=1`.
 Unit tests still use separate in-memory fakes. See [local setup](../knowledge/06-tgcloud.md).

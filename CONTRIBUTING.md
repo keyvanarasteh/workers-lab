@@ -121,6 +121,7 @@ ve reddedilen bir isteği kaydet. `tgcloud status` yerine bekleme listesi ekran
 görüntüsünü ekle ve kişisel bilgileri kapat. Mini App gibi yerelde desteklenmeyen
 özellikler için kod ve tekrarlanabilir test sonucu yeterlidir.
 
+Bu yol, kabul kapısındaki canlı tgcloud botu ve `tgcloud status` şartının yerine geçer.
 Bekleme listesi tek başına puan kaybına yol açmaz. 20 Workers ve 20 tgcloud
 dağılımı geçerlidir. Serverless erişimi olan öğrenciler canlı dağıtım yolunu
 izler. Staging sırasında bulunan platforma özgü sorunlar için öğrenciye

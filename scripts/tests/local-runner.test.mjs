@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { register, handlers, poll } from '../local-tgcloud/main.mjs';
+import { register, handlers, poll, setup } from '../local-tgcloud/main.mjs';
 import { open, db, sql } from '../local-tgcloud/db.mjs';
 import { connect, checkWebhook, telegram, cache, tasks, drain } from '../local-tgcloud/sdk.mjs';
 
@@ -35,6 +35,13 @@ test('private test chat, commands, callback deletion and admin refusal', async (
   assert.match(output.at(-1).text, /Admins only/);
   await dispatch({ message: { ...msg, text: '/cves' } }, watch);
   assert.match(output.at(-1).text, /No advisories/);
+  await setup(root('rce-watch'), 42, '1');
+  await dispatch({ message: { ...msg, text: '/subscribe' } }, watch);
+  assert.doesNotMatch(output.at(-1).text, /Admins only/);
+  await setup(root('rce-watch'), 42, undefined);
+  await dispatch({ message: { ...msg, text: '/subscribe' } }, watch);
+  assert.match(output.at(-1).text, /Admins only/);
+  assert.equal(await cache.get('missing'), null);
   assert.equal(await cache.incr('key'), 1);
   assert.equal(await cache.incr('key'), 2);
   await tasks.enqueue('cleanup', { n: 1 });
