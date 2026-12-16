@@ -1,0 +1,10 @@
+{
+  "id": "WRK-30",
+  "name": "Baha Furkan Yıldız",
+  "github": "bfurkanyildiz",
+  "course": "BGT207",
+  "slug": "egress-gate",
+  "note": "Worker egress firewall & DNS exfiltration detector (Workers + tgcloud Mini App). Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/96",
+  "status": "reserved",
+  "date": "2026-12-14"
+}
