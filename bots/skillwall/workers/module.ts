@@ -43,6 +43,7 @@ const MEANING: Record<string, { tr: string; en: string }> = {
   SECRET_EXFIL: { tr: 'gizli bir dosyayı (ör. .env) okuyup dışarı gönderme talimatı var', en: 'an instruction reads a secret file (e.g. .env) and sends it out' },
   AGENT_PERSISTENCE: { tr: 'yapay zekâ kural dosyasını ya da sistem başlangıç dosyasını değiştirmeye çalışıyor', en: 'it tries to modify an agent rule file or shell persistence target' },
   MARKDOWN_EXFIL: { tr: 'Markdown resmi bağlantısı içine veri yerleştirip dışarı sızdırmaya çalışıyor', en: 'it embeds data inside a markdown image URL to exfiltrate it' },
+  DNS_EXFIL: { tr: 'komut çıktısını bir DNS sorgusunun alan adına gizleyip dışarı sızdırıyor (DNS tüneli, port 53)', en: 'it hides command output inside a DNS lookup host name to leak it (DNS tunnel over port 53)' },
   UNLISTED_EGRESS: { tr: 'izin listesinde olmayan bir adrese bağlanılıyor', en: 'it connects to a host that is not on the allow-list' },
 };
 const KEEP_DAYS = 30;

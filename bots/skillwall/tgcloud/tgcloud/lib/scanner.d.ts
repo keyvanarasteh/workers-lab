@@ -17,6 +17,7 @@ export type FindingCode =
   | 'SECRET_EXFIL'
   | 'AGENT_PERSISTENCE'
   | 'MARKDOWN_EXFIL'
+  | 'DNS_EXFIL'
   | 'SECRET_PATH_MENTION'
   | 'UNLISTED_EGRESS';
 

@@ -115,6 +115,7 @@ const CODE_MEANING = {
   SECRET_EXFIL: { tr: 'Gizli dosya okuyup dışarı gönderme talimatı var.', en: 'An instruction reads a secret file and sends it to an external host.' },
   AGENT_PERSISTENCE: { tr: 'Ajan kural dosyasını veya sistem kalıcılık ayarını değiştirmeye çalışıyor.', en: 'Attempts to modify an agent rule file or shell persistence target.' },
   MARKDOWN_EXFIL: { tr: 'Markdown resmi bağlantısı üzerinden veri sızdırmaya çalışıyor.', en: 'Attempts to exfiltrate data through a markdown image URL.' },
+  DNS_EXFIL: { tr: 'Komut çıktısını DNS sorgusuna gizleyerek veri sızdırıyor (DNS tüneli).', en: 'Leaks command output inside a DNS lookup (DNS tunnel).' },
   UNLISTED_EGRESS: { tr: 'İzin listesi dışındaki bir adrese bağlantı içeriyor.', en: 'References an outbound host outside the allow-list.' },
 };
 
