@@ -29,6 +29,8 @@ export const oobHits = table('oob_hits', {
   sourceTag: text('source_tag').notNull(),
   note: text('note').notNull(),
   createdAt: integer('created_at').notNull(),
+  dedupKey: text('dedup_key').notNull(),
+  alerted: integer('alerted').notNull(),
 });
 
 export const oobAudit = table('oob_audit_log', {

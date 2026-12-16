@@ -4,6 +4,7 @@ const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const CIDR_RE = /^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\/(\d{1,2})$/;
 const TOKEN_RE = /^[a-z0-9]{10,32}$/;
+const HTTPS_BASE_RE = /^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=-]*)?$/;
 
 export const CANARY_KINDS = ['api_key', 'aws_canary', 'webhook_token'];
 
@@ -50,31 +51,42 @@ export function normalizeScopeEntry(raw) {
   return null;
 }
 
-export function isTargetInScope(rawTarget, scopes) {
-  if (!Array.isArray(scopes) || !scopes.length) return false;
+export function findMatchingScope(rawTarget, scopes) {
+  if (!Array.isArray(scopes) || !scopes.length) return null;
   const norm = normalizeScopeEntry(rawTarget);
-  if (!norm) return false;
+  if (!norm) return null;
 
   for (const s of scopes) {
     const scope = normalizeScopeEntry(s);
     if (!scope) continue;
     if (scope.kind === 'domain' && norm.kind === 'domain') {
-      if (norm.target === scope.target || norm.target.endsWith(`.${scope.target}`)) return true;
+      if (norm.target === scope.target || norm.target.endsWith(`.${scope.target}`)) return scope.target;
     } else if (scope.kind === 'ip' && norm.kind === 'ip') {
-      if (norm.target === scope.target) return true;
+      if (norm.target === scope.target) return scope.target;
     } else if (scope.kind === 'cidr' && norm.kind === 'ip') {
-      if (ipInCidr(norm.target, scope.target)) return true;
+      if (ipInCidr(norm.target, scope.target)) return scope.target;
     } else if (scope.kind === 'cidr' && norm.kind === 'cidr') {
       const [reqNet, reqBits] = norm.target.split('/');
       const [, scopeBits] = scope.target.split('/');
-      if (Number(reqBits) >= Number(scopeBits) && ipInCidr(reqNet, scope.target)) return true;
+      if (Number(reqBits) >= Number(scopeBits) && ipInCidr(reqNet, scope.target)) return scope.target;
     }
   }
-  return false;
+  return null;
+}
+
+export function isTargetInScope(rawTarget, scopes) {
+  return findMatchingScope(rawTarget, scopes) !== null;
 }
 
 export function isValidTokenId(id) {
   return TOKEN_RE.test(String(id || ''));
+}
+
+export function isValidHttpsBase(raw) {
+  const s = String(raw || '').trim();
+  if (!HTTPS_BASE_RE.test(s)) return false;
+  if (s.includes('.invalid') || s.includes('localhost') || s.includes('127.0.0.1')) return false;
+  return true;
 }
 
 export function makeTokenId(len = 16) {
@@ -86,10 +98,23 @@ export function makeTokenId(len = 16) {
   return out;
 }
 
-export function buildDecoy(kind, tokenId, baseUrl) {
-  const callback = `${baseUrl || 'https://oob.lab.invalid'}/c/${tokenId}`;
-  if (kind === 'api_key') return `wpt_canary_${tokenId} (${callback})`;
-  if (kind === 'aws_canary') return `CANARY_AWS_${tokenId.slice(0, 12).toUpperCase()} (${callback})`;
-  if (kind === 'webhook_token') return `${callback}?canary=wh_${tokenId.slice(0, 8)}`;
-  return callback;
+export function buildCallbackUrl(tokenId, { catcherUrl, appUrl, botUsername } = {}) {
+  if (catcherUrl && isValidHttpsBase(catcherUrl)) {
+    const base = catcherUrl.replace(/\/+$/, '');
+    return `${base}/c/${tokenId}`;
+  }
+  if (appUrl && isValidHttpsBase(appUrl)) {
+    const sep = appUrl.includes('?') ? '&' : '?';
+    return `${appUrl}${sep}oob=${tokenId}`;
+  }
+  const handle = String(botUsername || '').replace(/^@/, '').trim() || 'workers_lab_bot';
+  return `https://t.me/${handle}?start=oob_${tokenId}`;
+}
+
+export function buildDecoy(kind, tokenId, callbackUrl) {
+  const sep = callbackUrl.includes('?') ? '&' : '?';
+  if (kind === 'api_key') return `wpt_canary_${tokenId} (${callbackUrl})`;
+  if (kind === 'aws_canary') return `CANARY_AWS_${tokenId.slice(0, 12).toUpperCase()} (${callbackUrl})`;
+  if (kind === 'webhook_token') return `${callbackUrl}${sep}canary=wh_${tokenId.slice(0, 8)}`;
+  return callbackUrl;
 }

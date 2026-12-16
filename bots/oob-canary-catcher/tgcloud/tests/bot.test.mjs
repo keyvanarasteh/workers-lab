@@ -6,21 +6,24 @@ const { bot, recordInteraction } = await import('../tgcloud/lib/config.js');
 const { isTargetInScope } = await import('../tgcloud/lib/scope.js');
 const { oobAudit, oobHits, oobScopes, oobTokens } = await import('../tgcloud/schema.js');
 const { default: notifyHit } = await import('../tgcloud/tasks/notifyHit.js');
+const { default: cleanup } = await import('../tgcloud/tasks/cleanup.js');
 const { default: dashboard } = await import('../tgcloud/endpoints/dashboard.js');
+const { default: recordHit } = await import('../tgcloud/endpoints/recordHit.js');
 
 beforeEach(reset);
 
-const msg = (text, id = 42) => ({ text, from: { id }, chat: { id, type: 'private' } });
+const msg = (text, id = 42) => ({ text, from: { id }, chat: { id, type: 'private' }, message_id: 101 });
 
 test('scope matcher is fail-closed for empty scope and matches subdomains & CIDRs', () => {
   assert.equal(isTargetInScope('lab.example', []), false);
   assert.equal(isTargetInScope('sub.lab.example', ['lab.example']), true);
   assert.equal(isTargetInScope('other.example', ['lab.example']), false);
   assert.equal(isTargetInScope('10.20.1.5', ['10.20.0.0/16']), true);
+  assert.equal(isTargetInScope('10.20.2.0/24', ['10.20.0.0/16']), true);
   assert.equal(isTargetInScope('10.21.1.5', ['10.20.0.0/16']), false);
 });
 
-test('non-admin is refused; empty scope and out-of-scope /mint are refused', async () => {
+test('non-admin is refused; empty scope and out-of-scope /mint are refused and audited', async () => {
   await bot.message(msg('/mint lab.example', 42));
   assert.equal(sent()[0].text, 'Admins only.');
 
@@ -32,35 +35,41 @@ test('non-admin is refused; empty scope and out-of-scope /mint are refused', asy
   await bot.message(msg('/mint evil.org', 42));
   assert.match(sent()[3].text, /Refused|outside authorized scope/i);
   assert.equal(await db.$count(oobTokens), 0);
+  assert.ok((await db.$count(oobAudit)) >= 2);
 });
 
-test('in-scope /mint, interaction capture, queued alert, dashboard, and /forget wipe', async () => {
+test('reachable callback URLs, concurrent hits, deduplication, unauthenticated recordHit, and /forget wipe', async () => {
   await kv.set('admin:ids', [42]);
+  await kv.set('oob:app_url', 'https://app123.tgcloud.ai/');
   await bot.message(msg('/scope add lab.example', 42));
   await bot.message(msg('/mint app.lab.example blind-ssrf', 42));
   assert.equal(await db.$count(oobTokens), 1);
 
   const [tok] = await db.select().from(oobTokens).all();
-  const { hitId } = await recordInteraction({
-    tokenId: tok.tokenId,
-    method: 'POST',
-    sourceTag: 'os-lab-vm <1>',
-    note: 'ssrf-marker',
-    actorId: 42,
-  });
-  assert.ok(hitId);
-  assert.equal(await db.$count(oobHits), 1);
-  assert.equal(queued.length, 1);
-  assert.equal(queued[0].name, 'notifyHit');
+  assert.equal(tok.decoyValue.includes('.invalid'), false);
+  assert.match(tok.decoyValue, /^https:\/\/app123\.tgcloud\.ai\/\?oob=/);
+
+  // Concurrent hits + idempotent retry with same requestId
+  await Promise.all([
+    recordInteraction({ tokenId: tok.tokenId, method: 'POST', sourceTag: 'os-lab-vm <1>', actorId: 42, requestId: 'req-1' }),
+    recordInteraction({ tokenId: tok.tokenId, method: 'POST', sourceTag: 'os-lab-vm <1>', actorId: 42, requestId: 'req-1' }),
+    recordHit({ tokenId: tok.tokenId, method: 'GET', sourceTag: 'public-target', requestId: 'req-2' }),
+  ]);
+  assert.equal(await db.$count(oobHits), 2);
+
+  // Public Telegram deep-link callback `/start oob_<tokenId>` from unauthenticated target user 999
+  await bot.message({ text: `/start oob_${tok.tokenId}`, from: { id: 999 }, chat: { id: 999, type: 'private' }, message_id: 777 });
+  assert.equal(await db.$count(oobHits), 3);
 
   await notifyHit(queued[0].input);
-  const lastMsg = sent()[sent().length - 1];
-  assert.match(lastMsg.text, /&lt;1&gt;/);
+  const alertMsg = sent().find((m) => m.chat_id === 42 && /OOB Interaction Captured/.test(m.text));
+  assert.ok(alertMsg);
+  assert.match(alertMsg.text, /&lt;1&gt;/);
 
   const dash = await dashboard({}, { initData: { user: { id: 42 } } });
   assert.equal(dash.scopes.length, 1);
-  assert.equal(dash.tokens.length, 1);
-  assert.equal(dash.hits.length, 1);
+  assert.equal(dash.tokens[0].hitCount, 3);
+  assert.equal(dash.hits.length, 3);
 
   // Confirm /forget deletes all user rows across all 4 tables
   await bot.message(msg('/forget', 42));
@@ -68,6 +77,25 @@ test('in-scope /mint, interaction capture, queued alert, dashboard, and /forget 
   assert.ok(forgetBtn);
   await bot.callbackQuery({ id: 'cb1', from: { id: 42 }, message: { chat: { id: 42 } }, data: forgetBtn });
 
+  assert.equal(await db.$count(oobScopes), 0);
+  assert.equal(await db.$count(oobTokens), 0);
+  assert.equal(await db.$count(oobHits), 0);
+  assert.equal(await db.$count(oobAudit), 0);
+});
+
+test('cleanup deletes scopes, tokens, hits, and audits older than 7-day retention', async () => {
+  const old = Math.floor(Date.now() / 1000) - 8 * 86_400;
+  await db.insert(oobScopes).values({ id: '42:lab.example', chatId: 42, target: 'lab.example', kind: 'domain', createdAt: old }).run();
+  await db.insert(oobTokens).values({
+    tokenId: 'expiredtoken01', chatId: 42, kind: 'oob_url', label: 'old', scopeTarget: 'lab.example',
+    decoyValue: 'https://t.me/workers_lab_bot?start=oob_expiredtoken01', active: 1, hitCount: 0, createdAt: old, expiresAt: old + 60,
+  }).run();
+  await db.insert(oobHits).values({
+    id: 'hitold00000001', tokenId: 'expiredtoken01', chatId: 42, method: 'GET', sourceTag: 'lab', note: '', createdAt: old, dedupKey: '', alerted: 1,
+  }).run();
+  await db.insert(oobAudit).values({ id: 'audold00000001', actorId: 42, action: 'scope_add', target: 'lab.example', detail: 'domain', createdAt: old }).run();
+
+  await cleanup();
   assert.equal(await db.$count(oobScopes), 0);
   assert.equal(await db.$count(oobTokens), 0);
   assert.equal(await db.$count(oobHits), 0);

@@ -5,6 +5,18 @@ const scopesEl = document.getElementById('scopes');
 const tokensEl = document.getElementById('tokens');
 const hitsEl = document.getElementById('hits');
 
+function extractCallbackToken() {
+  const q = new URLSearchParams(window.location.search || '');
+  const fromQuery = (q.get('oob') || '').trim().toLowerCase();
+  if (/^[a-z0-9]{10,32}$/.test(fromQuery)) return fromQuery;
+  const startParam = String(tg?.initDataUnsafe?.start_param || '').trim().toLowerCase();
+  if (startParam.startsWith('oob_')) {
+    const id = startParam.slice(4);
+    if (/^[a-z0-9]{10,32}$/.test(id)) return id;
+  }
+  return null;
+}
+
 function renderList(el, items, emptyText, renderItem) {
   el.textContent = '';
   if (!items || !items.length) {
@@ -51,5 +63,13 @@ function loadDashboard() {
 }
 
 if (tg) tg.ready();
-document.getElementById('refreshBtn').addEventListener('click', loadDashboard);
-loadDashboard();
+const callbackToken = extractCallbackToken();
+if (callbackToken && tg && tg.Serverless) {
+  statusEl.textContent = 'Callback received.';
+  tg.Serverless.call('recordHit', { tokenId: callbackToken, method: 'GET', sourceTag: 'miniapp-callback' }, () => {
+    statusEl.textContent = '{"ok":true}';
+  });
+} else {
+  document.getElementById('refreshBtn').addEventListener('click', loadDashboard);
+  loadDashboard();
+}

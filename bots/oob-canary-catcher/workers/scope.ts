@@ -39,18 +39,15 @@ export function normalizeScopeEntry(raw: string): { target: string; kind: ScopeK
 }
 
 /**
- * Fail-closed scope check:
- * - If scopes is empty, ALWAYS returns false.
- * - Domain scopes match exact domain or any subdomain (*.example).
- * - CIDR/IP scopes match exact IP or IP within CIDR.
+ * Returns the exact authorized scope entry that covers `rawTarget`, or `null` (fail-closed).
  */
-export function isTargetInScope(rawTarget: string, scopes: readonly string[]): boolean {
-  if (!scopes.length) return false;
+export function findMatchingScope(rawTarget: string, scopes: readonly string[]): string | null {
+  if (!scopes.length) return null;
   let normalized: { target: string; kind: ScopeKind };
   try {
     normalized = normalizeScopeEntry(rawTarget);
   } catch {
-    return false;
+    return null;
   }
 
   for (const entry of scopes) {
@@ -63,19 +60,23 @@ export function isTargetInScope(rawTarget: string, scopes: readonly string[]): b
 
     if (scope.kind === 'domain' && normalized.kind === 'domain') {
       if (normalized.target === scope.target || normalized.target.endsWith(`.${scope.target}`)) {
-        return true;
+        return scope.target;
       }
     } else if (scope.kind === 'ip' && normalized.kind === 'ip') {
-      if (normalized.target === scope.target) return true;
+      if (normalized.target === scope.target) return scope.target;
     } else if (scope.kind === 'cidr' && normalized.kind === 'ip') {
-      if (inCidr(normalized.target, scope.target)) return true;
+      if (inCidr(normalized.target, scope.target)) return scope.target;
     } else if (scope.kind === 'cidr' && normalized.kind === 'cidr') {
       const [reqNet, reqBits] = normalized.target.split('/');
       const [, scopeBits] = scope.target.split('/');
-      if (Number(reqBits) >= Number(scopeBits) && inCidr(reqNet!, scope.target)) return true;
+      if (Number(reqBits) >= Number(scopeBits) && inCidr(reqNet!, scope.target)) return scope.target;
     }
   }
-  return false;
+  return null;
+}
+
+export function isTargetInScope(rawTarget: string, scopes: readonly string[]): boolean {
+  return findMatchingScope(rawTarget, scopes) !== null;
 }
 
 export function isValidTokenId(id: string): boolean {

@@ -36,11 +36,14 @@ CREATE TABLE IF NOT EXISTS oob_hits (
   user_agent TEXT NOT NULL,
   headers_json TEXT NOT NULL,
   body_preview TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  dedup_key TEXT,
+  alerted INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_oob_hits_chat ON oob_hits(chat_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_oob_hits_token ON oob_hits(token_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_oob_hits_dedup ON oob_hits(token_id, dedup_key) WHERE dedup_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS oob_audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

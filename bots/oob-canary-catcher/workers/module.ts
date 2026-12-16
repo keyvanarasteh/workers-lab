@@ -1,16 +1,34 @@
 import {
-  defineEndpoint, defineModule, escapeHtml, guarded, hex, hmacSha256, inlineKeyboard, isGlobalAdmin, json, list, log,
-  nowSec, ownerOnly, problem, TelegramError, UserError,
+  BotApi, defineEndpoint, defineModule, escapeHtml, guarded, hex, hmacSha256, inlineKeyboard,
+  isGlobalAdmin, json, list, log, nowSec, ownerOnly, problem, TelegramError, UserError,
   type BotContext, type EndpointContext, type Env, type TaskContext,
 } from '@workers-lab/engine';
 import { en, tr } from './locales';
 import {
-  buildDecoyPayload, CANARY_KINDS, isTargetInScope, isValidTokenId, normalizeScopeEntry,
+  buildDecoyPayload, CANARY_KINDS, findMatchingScope, isValidTokenId, normalizeScopeEntry,
   randomTokenId, sanitizeBodyPreview, sanitizeForensicHeaders, type CanaryKind,
 } from './scope';
 
 const TOKEN_TTL_SEC = 7 * 86_400;
 const MAX_HITS_PER_TOKEN = 200;
+const MAX_ALERT_ATTEMPTS = 3;
+
+/** Per-owner mutex serializing concurrent mint, scope removal, revoke, callback capture, and /forget. */
+const ownerMutexes = new Map<number, Promise<unknown>>();
+async function withOwnerMutex<T>(ownerId: number, fn: () => Promise<T>): Promise<T> {
+  const prev = ownerMutexes.get(ownerId) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const tail = prev.then(() => gate, () => gate);
+  ownerMutexes.set(ownerId, tail);
+  await prev.catch(() => null);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (ownerMutexes.get(ownerId) === tail) ownerMutexes.delete(ownerId);
+  }
+}
 
 export interface OobTokenRow {
   token_id: string;
@@ -36,6 +54,8 @@ export interface OobHitRow {
   headers_json: string;
   body_preview: string;
   created_at: number;
+  dedup_key?: string | null;
+  alerted?: number;
 }
 
 export interface OobAlertPayload {
@@ -49,6 +69,7 @@ export interface OobAlertPayload {
   path: string;
   ipHash: string;
   userAgent: string;
+  attempt?: number;
 }
 
 async function listScopes(db: D1Database, chatId: number): Promise<string[]> {
@@ -80,6 +101,105 @@ function callbackUrlFor(env: Env, tokenId: string): string {
   return `${base}/m/oob-canary-catcher/c/${tokenId}`;
 }
 
+function formatAlertHtml(alert: Partial<OobAlertPayload>): { text: string; buttons: { text: string; data: string }[][] } {
+  const text =
+    `<b>OOB Interaction Captured</b>\n` +
+    `Token: <code>${escapeHtml(alert.tokenId ?? '')}</code> (${escapeHtml(alert.kind ?? 'oob_url')})\n` +
+    `Label: ${escapeHtml(alert.label ?? '-')}\n` +
+    `Scope: <code>${escapeHtml(alert.scopeTarget ?? '-')}</code>\n` +
+    `Request: <code>${escapeHtml(alert.method ?? 'GET')} ${escapeHtml(alert.path ?? '/')}</code>\n` +
+    `Source IP hash: <code>${escapeHtml(alert.ipHash ?? '-')}</code>\n` +
+    `UA: <code>${escapeHtml(alert.userAgent ?? '-')}</code>`;
+
+  const buttons = [
+    [
+      ...(alert.hitId ? [{ text: 'Inspect Hit', data: `oob:inspect:${alert.hitId}` }] : []),
+      { text: 'Revoke Token', data: `oob:revoke:${alert.tokenId ?? ''}` },
+    ],
+  ];
+  return { text, buttons };
+}
+
+async function dispatchAlert(env: Env, payload: OobAlertPayload, now: number): Promise<void> {
+  if (env.TASKS) {
+    try {
+      await env.TASKS.send({ name: 'oob_alert', input: payload, enqueuedAt: now });
+      return;
+    } catch (err) {
+      log('warn', 'oob-canary-catcher queue send failed, attempting direct fallback', { tokenId: payload.tokenId, error: String(err) });
+    }
+  }
+  if (env.TELEGRAM_BOT_TOKEN) {
+    try {
+      const { text, buttons } = formatAlertHtml(payload);
+      await new BotApi(env.TELEGRAM_BOT_TOKEN).sendMessage({
+        chat_id: payload.chatId,
+        text,
+        parse_mode: 'HTML',
+        reply_markup: inlineKeyboard(buttons),
+      });
+      if (payload.hitId) {
+        await env.DB.prepare('UPDATE oob_hits SET alerted = 1 WHERE id = ?').bind(payload.hitId).run();
+      }
+    } catch (err) {
+      log('warn', 'oob-canary-catcher direct fallback alert failed', { tokenId: payload.tokenId, error: String(err) });
+    }
+  }
+}
+
+async function atomicMintToken(
+  db: D1Database,
+  row: {
+    tokenId: string;
+    chatId: number;
+    kind: CanaryKind;
+    label: string;
+    target: string;
+    matchedScope: string;
+    decoyValue: string;
+    now: number;
+    expiresAt: number;
+    auditAction: string;
+    auditDetail: string;
+  },
+): Promise<boolean> {
+  const tokStmt = db
+    .prepare(
+      'INSERT INTO oob_tokens (token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at) ' +
+      'SELECT ?, ?, ?, ?, ?, ?, 1, 0, ?, ? ' +
+      'WHERE EXISTS (SELECT 1 FROM oob_scopes WHERE chat_id = ? AND target = ?)',
+    )
+    .bind(
+      row.tokenId, row.chatId, row.kind, row.label, row.target, row.decoyValue, row.now, row.expiresAt,
+      row.chatId, row.matchedScope,
+    );
+
+  const logStmt = db
+    .prepare(
+      'INSERT INTO oob_audit_log (actor_id, action, target, detail, created_at) ' +
+      'SELECT ?, ?, ?, ?, ? ' +
+      'WHERE EXISTS (SELECT 1 FROM oob_tokens WHERE token_id = ? AND chat_id = ?)',
+    )
+    .bind(row.chatId, row.auditAction, row.target.slice(0, 120), row.auditDetail.slice(0, 240), row.now, row.tokenId, row.chatId);
+
+  if (typeof db.batch === 'function') {
+    const [tokRes] = await db.batch([tokStmt, logStmt]);
+    return Number(tokRes?.meta?.changes ?? 0) > 0;
+  }
+
+  const scopesNow = await listScopes(db, row.chatId);
+  if (!findMatchingScope(row.target, scopesNow)) return false;
+  const tokRes = await tokStmt.run();
+  if (!tokRes.meta?.changes) return false;
+  try {
+    await logStmt.run();
+  } catch (err) {
+    await db.prepare('DELETE FROM oob_tokens WHERE token_id = ?').bind(row.tokenId).run();
+    throw err;
+  }
+  return true;
+}
+
 /**
  * Passive HTTP OOB interaction catcher mounted at `/m/oob-canary-catcher/c/:tokenId`.
  * Fail-closed: rejects malformed, unknown, inactive, expired, or out-of-scope tokens.
@@ -95,35 +215,17 @@ export async function handleOobCallback(
     return problem(404, 'Not found');
   }
 
-  const token = await env.DB
-    .prepare(
-      'SELECT token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at ' +
-      'FROM oob_tokens WHERE token_id = ?',
-    )
+  const initialToken = await env.DB
+    .prepare('SELECT chat_id, active, expires_at FROM oob_tokens WHERE token_id = ?')
     .bind(tokenId)
-    .first<OobTokenRow>();
+    .first<{ chat_id: number; active: number; expires_at: number }>();
 
-  const now = nowSec();
-  if (!token || token.active !== 1 || token.expires_at < now) {
+  const preNow = nowSec();
+  if (!initialToken || initialToken.active !== 1 || initialToken.expires_at < preNow) {
     return problem(404, 'Not found');
   }
 
-  // Fail-closed scope re-verification: if the admin cleared or removed the scope, refuse without D1 write flood.
-  const scopes = await listScopes(env.DB, token.chat_id);
-  if (!isTargetInScope(token.scope_target, scopes)) {
-    log('warn', 'oob-canary-catcher callback refused (out of scope)', { tokenId, target: token.scope_target });
-    return problem(403, 'Target out of scope');
-  }
-
-  // Atomic bounded increment: enforces active, unexpired, and MAX_HITS_PER_TOKEN under concurrency.
-  const incRes = await env.DB
-    .prepare('UPDATE oob_tokens SET hit_count = hit_count + 1 WHERE token_id = ? AND active = 1 AND expires_at >= ? AND hit_count < ?')
-    .bind(tokenId, now, MAX_HITS_PER_TOKEN)
-    .run();
-  if (!incRes.meta?.changes) {
-    return problem(429, 'Token hit quota reached or token inactive');
-  }
-
+  // Read bounded request metadata & body BEFORE entering the owner write lock so slow bodies never hold the lock.
   const rawIp = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
   const hmacKey = env.TELEGRAM_WEBHOOK_SECRET || tokenId;
   const ipHash = hex(await hmacSha256(hmacKey, `${tokenId}:${rawIp}`)).slice(0, 16);
@@ -131,6 +233,8 @@ export async function handleOobCallback(
   const headersJson = JSON.stringify(sanitizeForensicHeaders(req.headers));
   const url = new URL(req.url);
   const path = `${url.pathname}${url.search}`.slice(0, 240);
+  const rawDedup = (req.headers.get('x-request-id') ?? req.headers.get('cf-ray') ?? '').trim();
+  const dedupKey = rawDedup ? rawDedup.slice(0, 64) : null;
 
   let bodyPreview = '';
   if ((req.method === 'POST' || req.method === 'PUT') && req.body) {
@@ -147,42 +251,138 @@ export async function handleOobCallback(
     }
   }
 
-  const insertStmt = env.DB
-    .prepare(
-      'INSERT INTO oob_hits (token_id, chat_id, method, path, ip_hash, user_agent, headers_json, body_preview, created_at) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    )
-    .bind(tokenId, token.chat_id, req.method, path, ipHash, userAgent, headersJson, bodyPreview, now);
-  const logStmt = auditStmt(env.DB, token.chat_id, 'oob_hit', token.scope_target, `token=${tokenId} method=${req.method} ip=${ipHash}`);
+  const outcome = await withOwnerMutex(initialToken.chat_id, async () => {
+    const now = nowSec();
+    const token = await env.DB
+      .prepare(
+        'SELECT token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at ' +
+        'FROM oob_tokens WHERE token_id = ?',
+      )
+      .bind(tokenId)
+      .first<OobTokenRow>();
 
-  let hitId = 0;
-  if (typeof env.DB.batch === 'function') {
-    const [insertRes] = await env.DB.batch([insertStmt, logStmt]);
-    hitId = Number(insertRes?.meta?.last_row_id ?? 0);
-  } else {
-    const insertRes = await insertStmt.run();
-    await logStmt.run();
-    hitId = Number(insertRes.meta?.last_row_id ?? 0);
-  }
+    if (!token || token.active !== 1 || token.expires_at < now) {
+      return { status: 404 as const };
+    }
 
-  if (env.TASKS) {
-    const payload: OobAlertPayload = {
-      chatId: token.chat_id,
-      hitId,
-      tokenId,
-      kind: token.kind,
-      label: token.label,
-      scopeTarget: token.scope_target,
-      method: req.method,
-      path,
-      ipHash,
-      userAgent,
+    const scopes = await listScopes(env.DB, token.chat_id);
+    const matchedScope = findMatchingScope(token.scope_target, scopes);
+    if (!matchedScope) {
+      log('warn', 'oob-canary-catcher callback refused (out of scope)', { tokenId, target: token.scope_target });
+      return { status: 403 as const };
+    }
+
+    // Idempotent retry deduplication: if caller retried with the same request ID, avoid duplicate hits.
+    if (dedupKey) {
+      const existing = await env.DB
+        .prepare('SELECT id, alerted FROM oob_hits WHERE token_id = ? AND dedup_key = ?')
+        .bind(tokenId, dedupKey)
+        .first<{ id: number; alerted: number }>();
+      if (existing) {
+        return {
+          status: 200 as const,
+          now,
+          shouldAlert: existing.alerted === 0,
+          payload: {
+            chatId: token.chat_id,
+            hitId: existing.id,
+            tokenId,
+            kind: token.kind,
+            label: token.label,
+            scopeTarget: token.scope_target,
+            method: req.method,
+            path,
+            ipHash,
+            userAgent,
+          } satisfies OobAlertPayload,
+        };
+      }
+    }
+
+    if (token.hit_count >= MAX_HITS_PER_TOKEN) {
+      return { status: 429 as const };
+    }
+
+    // Single atomic D1 transaction: re-verifies active token, expiry, hit cap, and authorizing scope row.
+    const incStmt = env.DB
+      .prepare(
+        'UPDATE oob_tokens SET hit_count = hit_count + 1 ' +
+        'WHERE token_id = ? AND chat_id = ? AND active = 1 AND expires_at >= ? AND hit_count < ? ' +
+        'AND EXISTS (SELECT 1 FROM oob_scopes WHERE chat_id = ? AND target = ?)',
+      )
+      .bind(tokenId, token.chat_id, now, MAX_HITS_PER_TOKEN, token.chat_id, matchedScope);
+
+    const insertStmt = env.DB
+      .prepare(
+        'INSERT INTO oob_hits (token_id, chat_id, method, path, ip_hash, user_agent, headers_json, body_preview, created_at, dedup_key, alerted) ' +
+        'SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0 ' +
+        'WHERE EXISTS (SELECT 1 FROM oob_tokens WHERE token_id = ? AND chat_id = ? AND active = 1 AND expires_at >= ? AND hit_count <= ?) ' +
+        'AND EXISTS (SELECT 1 FROM oob_scopes WHERE chat_id = ? AND target = ?)',
+      )
+      .bind(
+        tokenId, token.chat_id, req.method, path, ipHash, userAgent, headersJson, bodyPreview, now, dedupKey,
+        tokenId, token.chat_id, now, MAX_HITS_PER_TOKEN, token.chat_id, matchedScope,
+      );
+
+    const logStmt = env.DB
+      .prepare(
+        'INSERT INTO oob_audit_log (actor_id, action, target, detail, created_at) ' +
+        'SELECT ?, ?, ?, ?, ? ' +
+        'WHERE EXISTS (SELECT 1 FROM oob_tokens WHERE token_id = ? AND chat_id = ? AND active = 1 AND expires_at >= ?) ' +
+        'AND EXISTS (SELECT 1 FROM oob_scopes WHERE chat_id = ? AND target = ?)',
+      )
+      .bind(
+        token.chat_id, 'oob_hit', token.scope_target.slice(0, 120),
+        `token=${tokenId} method=${req.method} ip=${ipHash}`.slice(0, 240), now,
+        tokenId, token.chat_id, now, token.chat_id, matchedScope,
+      );
+
+    let hitId = 0;
+    if (typeof env.DB.batch === 'function') {
+      const [incRes, insertRes] = await env.DB.batch([incStmt, insertStmt, logStmt]);
+      if (!incRes?.meta?.changes || !insertRes?.meta?.changes) {
+        return { status: 429 as const };
+      }
+      hitId = Number(insertRes?.meta?.last_row_id ?? 0);
+    } else {
+      const incRes = await incStmt.run();
+      if (!incRes.meta?.changes) return { status: 429 as const };
+      let insertRes: D1Result;
+      try {
+        insertRes = await insertStmt.run();
+        await logStmt.run();
+      } catch (err) {
+        await env.DB.prepare('UPDATE oob_tokens SET hit_count = MAX(0, hit_count - 1) WHERE token_id = ?').bind(tokenId).run();
+        throw err;
+      }
+      hitId = Number(insertRes.meta?.last_row_id ?? 0);
+    }
+
+    return {
+      status: 200 as const,
+      now,
+      shouldAlert: true,
+      payload: {
+        chatId: token.chat_id,
+        hitId,
+        tokenId,
+        kind: token.kind,
+        label: token.label,
+        scopeTarget: token.scope_target,
+        method: req.method,
+        path,
+        ipHash,
+        userAgent,
+      } satisfies OobAlertPayload,
     };
-    await env.TASKS.send({
-      name: 'oob_alert',
-      input: payload,
-      enqueuedAt: now,
-    });
+  });
+
+  if (outcome.status === 404) return problem(404, 'Not found');
+  if (outcome.status === 403) return problem(403, 'Target out of scope');
+  if (outcome.status === 429) return problem(429, 'Token hit quota reached or token inactive');
+
+  if (outcome.shouldAlert) {
+    await dispatchAlert(env, outcome.payload, outcome.now);
   }
 
   return json({ ok: true, id: tokenId.slice(0, 6) });
@@ -192,27 +392,17 @@ export async function sendOobAlert(input: unknown, c: TaskContext): Promise<void
   const alert = (input ?? {}) as Partial<OobAlertPayload>;
   if (!alert.chatId || !alert.tokenId) return;
 
-  // Verify the hit was not already deleted by /forget before delivering the alert.
+  // Verify the hit was not already deleted by /forget or already alerted.
   if (alert.hitId && c.env?.DB) {
-    const exists = await c.env.DB.prepare('SELECT id FROM oob_hits WHERE id = ? AND chat_id = ?').bind(alert.hitId, alert.chatId).first();
-    if (!exists) return;
+    const row = await c.env.DB
+      .prepare('SELECT id, alerted FROM oob_hits WHERE id = ? AND chat_id = ?')
+      .bind(alert.hitId, alert.chatId)
+      .first<{ id: number; alerted?: number }>();
+    if (!row || row.alerted === 1) return;
   }
 
-  const text =
-    `<b>OOB Interaction Captured</b>\n` +
-    `Token: <code>${escapeHtml(alert.tokenId)}</code> (${escapeHtml(alert.kind ?? 'oob_url')})\n` +
-    `Label: ${escapeHtml(alert.label ?? '-')}\n` +
-    `Scope: <code>${escapeHtml(alert.scopeTarget ?? '-')}</code>\n` +
-    `Request: <code>${escapeHtml(alert.method ?? 'GET')} ${escapeHtml(alert.path ?? '/')}</code>\n` +
-    `Source IP hash: <code>${escapeHtml(alert.ipHash ?? '-')}</code>\n` +
-    `UA: <code>${escapeHtml(alert.userAgent ?? '-')}</code>`;
-
-  const buttons = [
-    [
-      ...(alert.hitId ? [{ text: 'Inspect Hit', data: `oob:inspect:${alert.hitId}` }] : []),
-      { text: 'Revoke Token', data: `oob:revoke:${alert.tokenId}` },
-    ],
-  ];
+  const { text, buttons } = formatAlertHtml(alert);
+  const attempt = Number(alert.attempt ?? 1);
 
   try {
     await c.api.sendMessage({
@@ -221,12 +411,20 @@ export async function sendOobAlert(input: unknown, c: TaskContext): Promise<void
       parse_mode: 'HTML',
       reply_markup: inlineKeyboard(buttons),
     });
+    if (alert.hitId && c.env?.DB) {
+      await c.env.DB.prepare('UPDATE oob_hits SET alerted = 1 WHERE id = ?').bind(alert.hitId).run();
+    }
   } catch (err) {
     if (err instanceof TelegramError && err.retryAfter) {
-      await c.enqueue('oob_alert', alert, { delay: err.retryAfter });
+      await c.enqueue('oob_alert', { ...alert, attempt }, { delay: err.retryAfter });
       return;
     }
-    log('warn', 'oob-canary-catcher alert failed', { chatId: alert.chatId, error: String(err) });
+    const isPermanent = err instanceof TelegramError && (err.code === 400 || err.code === 403);
+    if (!isPermanent && attempt < MAX_ALERT_ATTEMPTS) {
+      await c.enqueue('oob_alert', { ...alert, attempt: attempt + 1 }, { delay: attempt * 5 });
+      return;
+    }
+    log('warn', 'oob-canary-catcher alert failed', { chatId: alert.chatId, attempt, error: String(err) });
   }
 }
 
@@ -268,11 +466,13 @@ export default defineModule({
       if (c.chatId == null || c.userId == null || c.chatId !== c.userId) {
         throw new UserError('Run sensitive OOB commands in a private chat with the bot.');
       }
+      const chatId = c.chatId;
+      const userId = c.userId;
       const parts = cmd.args.trim().split(/\s+/).filter(Boolean);
       const action = (parts[0] ?? 'list').toLowerCase();
 
       if (action === 'list') {
-        const scopes = await listScopes(c.env.DB, c.chatId);
+        const scopes = await listScopes(c.env.DB, chatId);
         if (!scopes.length) return c.reply(c.t('scope_empty'));
         const lines = scopes.map((s) => `• <code>${escapeHtml(s)}</code>`);
         return c.reply(`${c.t('scope_list_title')}\n\n${lines.join('\n')}`);
@@ -280,21 +480,25 @@ export default defineModule({
 
       if (action === 'add' && parts[1]) {
         const { target, kind } = normalizeScopeEntry(parts[1]);
-        await c.env.DB
-          .prepare('INSERT OR IGNORE INTO oob_scopes (chat_id, target, kind, created_at) VALUES (?, ?, ?, ?)')
-          .bind(c.chatId, target, kind, nowSec())
-          .run();
-        await recordAudit(c.env.DB, c.userId ?? c.chatId, 'scope_add', target, `kind=${kind}`);
+        await withOwnerMutex(userId, async () => {
+          await c.env.DB
+            .prepare('INSERT OR IGNORE INTO oob_scopes (chat_id, target, kind, created_at) VALUES (?, ?, ?, ?)')
+            .bind(chatId, target, kind, nowSec())
+            .run();
+          await recordAudit(c.env.DB, userId, 'scope_add', target, `kind=${kind}`);
+        });
         return c.reply(c.t('scope_added', { target: escapeHtml(target), kind }));
       }
 
       if (action === 'del' && parts[1]) {
         const { target } = normalizeScopeEntry(parts[1]);
-        await c.env.DB
-          .prepare('DELETE FROM oob_scopes WHERE chat_id = ? AND target = ?')
-          .bind(c.chatId, target)
-          .run();
-        await recordAudit(c.env.DB, c.userId ?? c.chatId, 'scope_del', target, 'removed');
+        await withOwnerMutex(userId, async () => {
+          await c.env.DB
+            .prepare('DELETE FROM oob_scopes WHERE chat_id = ? AND target = ?')
+            .bind(chatId, target)
+            .run();
+          await recordAudit(c.env.DB, userId, 'scope_del', target, 'removed');
+        });
         return c.reply(c.t('scope_deleted', { target: escapeHtml(target) }));
       }
 
@@ -305,37 +509,47 @@ export default defineModule({
       if (c.chatId == null || c.userId == null || c.chatId !== c.userId) {
         throw new UserError('Run sensitive OOB commands in a private chat with the bot.');
       }
+      const chatId = c.chatId;
+      const userId = c.userId;
       const parts = cmd.args.trim().split(/\s+/).filter(Boolean);
       const rawTarget = parts[0];
       if (!rawTarget) throw new UserError(c.t('mint_usage'));
 
-      const scopes = await listScopes(c.env.DB, c.chatId);
-      if (!scopes.length) {
-        await recordAudit(c.env.DB, c.userId, 'mint_denied_empty_scope', rawTarget, 'empty scope');
-        throw new UserError(c.t('scope_empty'));
-      }
-
       const { target } = normalizeScopeEntry(rawTarget);
-      if (!isTargetInScope(target, scopes)) {
-        await recordAudit(c.env.DB, c.userId ?? c.chatId, 'mint_denied_scope', target, 'out of scope');
-        throw new UserError(c.t('scope_denied', { target: escapeHtml(target) }));
-      }
-
       const label = parts.slice(1).join(' ').slice(0, 60) || 'oob-probe';
       const tokenId = randomTokenId(16);
-      const now = nowSec();
-      const expiresAt = now + TOKEN_TTL_SEC;
       const url = callbackUrlFor(c.env, tokenId);
 
-      const tokStmt = c.env.DB
-        .prepare(
-          'INSERT INTO oob_tokens (token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?)',
-        )
-        .bind(tokenId, c.chatId, 'oob_url', label, target, url, now, expiresAt);
-      const logStmt = auditStmt(c.env.DB, c.userId, 'mint_oob', target, `token=${tokenId}`);
-      if (typeof c.env.DB.batch === 'function') await c.env.DB.batch([tokStmt, logStmt]);
-      else { await tokStmt.run(); await logStmt.run(); }
+      await withOwnerMutex(userId, async () => {
+        const scopes = await listScopes(c.env.DB, chatId);
+        if (!scopes.length) {
+          await recordAudit(c.env.DB, userId, 'mint_denied_empty_scope', rawTarget, 'empty scope');
+          throw new UserError(c.t('scope_empty'));
+        }
+        const matchedScope = findMatchingScope(target, scopes);
+        if (!matchedScope) {
+          await recordAudit(c.env.DB, userId, 'mint_denied_scope', target, 'out of scope');
+          throw new UserError(c.t('scope_denied', { target: escapeHtml(target) }));
+        }
+        const now = nowSec();
+        const ok = await atomicMintToken(c.env.DB, {
+          tokenId,
+          chatId,
+          kind: 'oob_url',
+          label,
+          target,
+          matchedScope,
+          decoyValue: url,
+          now,
+          expiresAt: now + TOKEN_TTL_SEC,
+          auditAction: 'mint_oob',
+          auditDetail: `token=${tokenId}`,
+        });
+        if (!ok) {
+          await recordAudit(c.env.DB, userId, 'mint_denied_scope', target, 'scope removed concurrently');
+          throw new UserError(c.t('scope_denied', { target: escapeHtml(target) }));
+        }
+      });
 
       return c.replyWithKeyboard(
         c.t('mint_ok', { tokenId, target: escapeHtml(target), url: escapeHtml(url) }),
@@ -347,6 +561,8 @@ export default defineModule({
       if (c.chatId == null || c.userId == null || c.chatId !== c.userId) {
         throw new UserError('Run sensitive OOB commands in a private chat with the bot.');
       }
+      const chatId = c.chatId;
+      const userId = c.userId;
       const parts = cmd.args.trim().split(/\s+/).filter(Boolean);
       const kind = (parts[0] ?? '').toLowerCase() as CanaryKind;
       const rawTarget = parts[1];
@@ -354,34 +570,42 @@ export default defineModule({
         throw new UserError(c.t('canary_usage'));
       }
 
-      const scopes = await listScopes(c.env.DB, c.chatId);
-      if (!scopes.length) {
-        await recordAudit(c.env.DB, c.userId, 'canary_denied_empty_scope', rawTarget, `kind=${kind}`);
-        throw new UserError(c.t('scope_empty'));
-      }
-
       const { target } = normalizeScopeEntry(rawTarget);
-      if (!isTargetInScope(target, scopes)) {
-        await recordAudit(c.env.DB, c.userId ?? c.chatId, 'canary_denied_scope', target, `kind=${kind}`);
-        throw new UserError(c.t('scope_denied', { target: escapeHtml(target) }));
-      }
-
       const label = parts.slice(2).join(' ').slice(0, 60) || `${kind}-decoy`;
       const tokenId = randomTokenId(16);
-      const now = nowSec();
-      const expiresAt = now + TOKEN_TTL_SEC;
       const url = callbackUrlFor(c.env, tokenId);
       const decoy = buildDecoyPayload(kind, tokenId, url);
 
-      const tokStmt = c.env.DB
-        .prepare(
-          'INSERT INTO oob_tokens (token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?)',
-        )
-        .bind(tokenId, c.chatId, kind, label, target, decoy, now, expiresAt);
-      const logStmt = auditStmt(c.env.DB, c.userId, 'mint_canary', target, `kind=${kind} token=${tokenId}`);
-      if (typeof c.env.DB.batch === 'function') await c.env.DB.batch([tokStmt, logStmt]);
-      else { await tokStmt.run(); await logStmt.run(); }
+      await withOwnerMutex(userId, async () => {
+        const scopes = await listScopes(c.env.DB, chatId);
+        if (!scopes.length) {
+          await recordAudit(c.env.DB, userId, 'canary_denied_empty_scope', rawTarget, `kind=${kind}`);
+          throw new UserError(c.t('scope_empty'));
+        }
+        const matchedScope = findMatchingScope(target, scopes);
+        if (!matchedScope) {
+          await recordAudit(c.env.DB, userId, 'canary_denied_scope', target, `kind=${kind}`);
+          throw new UserError(c.t('scope_denied', { target: escapeHtml(target) }));
+        }
+        const now = nowSec();
+        const ok = await atomicMintToken(c.env.DB, {
+          tokenId,
+          chatId,
+          kind,
+          label,
+          target,
+          matchedScope,
+          decoyValue: decoy,
+          now,
+          expiresAt: now + TOKEN_TTL_SEC,
+          auditAction: 'mint_canary',
+          auditDetail: `kind=${kind} token=${tokenId}`,
+        });
+        if (!ok) {
+          await recordAudit(c.env.DB, userId, 'canary_denied_scope', target, 'scope removed concurrently');
+          throw new UserError(c.t('scope_denied', { target: escapeHtml(target) }));
+        }
+      });
 
       return c.replyWithKeyboard(
         c.t('canary_ok', { kind, tokenId, target: escapeHtml(target), decoy: escapeHtml(decoy) }),
@@ -419,16 +643,21 @@ export default defineModule({
       if (c.chatId == null || c.userId == null || c.chatId !== c.userId) {
         throw new UserError('Run sensitive OOB commands in a private chat with the bot.');
       }
+      const chatId = c.chatId;
+      const userId = c.userId;
       const tokenId = cmd.args.trim().toLowerCase();
       if (!isValidTokenId(tokenId)) throw new UserError(c.t('revoke_usage'));
 
-      const res = await c.env.DB
-        .prepare('UPDATE oob_tokens SET active = 0 WHERE token_id = ? AND chat_id = ?')
-        .bind(tokenId, c.chatId)
-        .run();
-      await recordAudit(c.env.DB, c.userId, 'revoke_token', tokenId, 'manual');
+      const changed = await withOwnerMutex(userId, async () => {
+        const res = await c.env.DB
+          .prepare('UPDATE oob_tokens SET active = 0 WHERE token_id = ? AND chat_id = ?')
+          .bind(tokenId, chatId)
+          .run();
+        await recordAudit(c.env.DB, userId, 'revoke_token', tokenId, 'manual');
+        return Number(res.meta?.changes ?? 0);
+      });
 
-      if (!res.meta?.changes) return c.reply(c.t('revoke_missing', { tokenId }));
+      if (!changed) return c.reply(c.t('revoke_missing', { tokenId }));
       return c.reply(c.t('revoke_ok', { tokenId }));
     }));
 
@@ -438,7 +667,7 @@ export default defineModule({
       }
       const { results } = await c.env.DB
         .prepare('SELECT action, target, detail, created_at FROM oob_audit_log WHERE actor_id = ? ORDER BY created_at DESC LIMIT 10')
-        .bind(c.userId ?? c.chatId)
+        .bind(c.userId)
         .all<{ action: string; target: string; detail: string; created_at: number }>();
 
       if (!results.length) return c.reply(c.t('audit_empty'));
@@ -453,7 +682,7 @@ export default defineModule({
         return c.answer(c.t('admins_only'), { show_alert: true });
       }
       const hitId = Number(rest);
-      if (!Number.isInteger(hitId) || hitId <= 0 || c.chatId == null) {
+      if (!Number.isInteger(hitId) || hitId <= 0) {
         return c.answer(c.t('hit_not_found'), { show_alert: true });
       }
       const hit = await c.env.DB
@@ -479,15 +708,19 @@ export default defineModule({
       if (!isGlobalAdmin(c) || c.chatId == null || c.userId == null || c.chatId !== c.userId) {
         return c.answer(c.t('admins_only'), { show_alert: true });
       }
+      const chatId = c.chatId;
+      const userId = c.userId;
       const tokenId = rest.trim().toLowerCase();
       if (!isValidTokenId(tokenId)) {
         return c.answer('Invalid token.', { show_alert: true });
       }
-      await c.env.DB
-        .prepare('UPDATE oob_tokens SET active = 0 WHERE token_id = ? AND chat_id = ?')
-        .bind(tokenId, c.chatId)
-        .run();
-      await recordAudit(c.env.DB, c.userId, 'revoke_token', tokenId, 'callback');
+      await withOwnerMutex(userId, async () => {
+        await c.env.DB
+          .prepare('UPDATE oob_tokens SET active = 0 WHERE token_id = ? AND chat_id = ?')
+          .bind(tokenId, chatId)
+          .run();
+        await recordAudit(c.env.DB, userId, 'revoke_token', tokenId, 'callback');
+      });
       await c.answer('Revoked.');
       return c.reply(c.t('revoke_ok', { tokenId }));
     });
@@ -503,21 +736,23 @@ export default defineModule({
     dashboard: dashboardEndpoint,
   },
   privacy: {
-    tr: 'oob-canary-catcher yalnızca yetkili kapsam listesini, ürettiğiniz OOB/canary tokenlarını, yakalanan etkileşimlerin özet metadata/hash kayıtlarını (7 gün) ve denetim günlüğünü saklar. /forget tüm kayıtları siler.',
-    en: 'oob-canary-catcher stores only your authorized scope list, minted OOB/canary tokens, minimized/hashed interaction metadata (7-day retention), and audit logs. /forget deletes all records.',
+    tr: 'oob-canary-catcher yalnızca yetkili kapsam listesini, ürettiğiniz OOB/canary tokenlarını, yakalanan etkileşimlerin özet metadata/hash kayıtlarını ve denetim günlüğünü (7 gün) saklar. /forget tüm kayıtları siler.',
+    en: 'oob-canary-catcher stores only your authorized scope list, minted OOB/canary tokens, minimized/hashed interaction metadata, and audit logs (7-day retention). /forget deletes all records.',
   },
   async forget(db, userId) {
-    const stmts = [
-      db.prepare('DELETE FROM oob_hits WHERE chat_id = ?').bind(userId),
-      db.prepare('DELETE FROM oob_tokens WHERE chat_id = ?').bind(userId),
-      db.prepare('DELETE FROM oob_scopes WHERE chat_id = ?').bind(userId),
-      db.prepare('DELETE FROM oob_audit_log WHERE actor_id = ?').bind(userId),
-    ];
-    if (typeof db.batch === 'function') {
-      await db.batch(stmts);
-    } else {
-      for (const s of stmts) await s.run();
-    }
+    await withOwnerMutex(userId, async () => {
+      const stmts = [
+        db.prepare('DELETE FROM oob_hits WHERE chat_id = ?').bind(userId),
+        db.prepare('DELETE FROM oob_tokens WHERE chat_id = ?').bind(userId),
+        db.prepare('DELETE FROM oob_scopes WHERE chat_id = ?').bind(userId),
+        db.prepare('DELETE FROM oob_audit_log WHERE actor_id = ?').bind(userId),
+      ];
+      if (typeof db.batch === 'function') {
+        await db.batch(stmts);
+      } else {
+        for (const s of stmts) await s.run();
+      }
+    });
   },
   async cleanup(c: BotContext) {
     const now = nowSec();
@@ -525,10 +760,12 @@ export default defineModule({
     const h = await c.env.DB.prepare('DELETE FROM oob_hits WHERE created_at < ?').bind(cutoff).run();
     const t = await c.env.DB.prepare('DELETE FROM oob_tokens WHERE expires_at < ?').bind(now).run();
     const a = await c.env.DB.prepare('DELETE FROM oob_audit_log WHERE created_at < ?').bind(cutoff).run();
+    const s = await c.env.DB.prepare('DELETE FROM oob_scopes WHERE created_at < ?').bind(cutoff).run();
     return {
       deletedHits: Number(h.meta?.changes ?? 0),
       deletedTokens: Number(t.meta?.changes ?? 0),
       deletedAudits: Number(a.meta?.changes ?? 0),
+      deletedScopes: Number(s.meta?.changes ?? 0),
     };
   },
 });
