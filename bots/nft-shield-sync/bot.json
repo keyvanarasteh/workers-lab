@@ -1,0 +1,33 @@
+{
+  "id": "WRK-30",
+  "slug": "nft-shield-sync",
+  "name": "NFT Shield Sync",
+  "course": "BGT207",
+  "author": {
+    "name": "Erbay Aydoğan",
+    "github": "Erbay-Aydogan-BGT"
+  },
+  "summary": "Hybrid nftables and IDS event-driven firewall automation with D1 audit logs, KV blocklist caching, and Telegram rule approval.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "kv",
+    "d1",
+    "cron",
+    "callbacks",
+    "endpoints"
+  ],
+  "commands": [
+    "status",
+    "block",
+    "unblock",
+    "sync"
+  ],
+  "dataStored": [
+    "fw_blocked_ips table (owner_id, ip, reason, source, expires_at, created_at) — cleared by /forget",
+    "fw_audit_logs table (owner_id, action, ip, detail, created_at) — cleared by /forget",
+    "KV key fw:blocklist:<user_id> (cached active blocklist snapshot, TTL 3600s) — cleared by /forget"
+  ]
+}
