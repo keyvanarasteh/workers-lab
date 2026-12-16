@@ -1,0 +1,22 @@
+{
+  "id": "WPT-20",
+  "slug": "retest-ledger",
+  "name": "Retest Ledger",
+  "course": "MYO062",
+  "author": {
+    "name": "Muhammet Eren Çapan",
+    "github": "Winslowe"
+  },
+  "summary": "Scope-gated pentest remediation verifier, passive HTTP posture regression watcher, os-lab telemetry receiver, and SHA-256 signed attestation hub.",
+  "videoUrl": "https://youtu.be/nMoay_RxNJA",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["kv", "d1", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": ["roe", "scope_add", "scope_list", "scope_del", "finding_add", "findings", "retest", "attest"],
+  "dataStored": [
+    "Workers D1 rl_scope (authorized domains, note, added_by — admin-only, deleted by /forget)",
+    "Workers D1 rl_findings & rl_runs (confidential findings, SHA-256 baseline/retest hashes, status — admin-only, deleted by /forget and 30d cleanup)",
+    "Workers D1 rl_nonces & rl_audit_log (single-use lab ingest nonces, target-touching audit trail — 30d cleanup, user rows deleted by /forget)",
+    "Workers KV CACHE key rl:attest:<id> (signed remediation attestation cache, written only on /attest)",
+    "tgcloud schema.js rl_scope, rl_findings, rl_runs, rl_audit (admin-only confidential records, deleted by /forget and 30d sweep)"
+  ]
+}
