@@ -1,0 +1,10 @@
+{
+  "id": "WPT-20",
+  "name": "Aydın Arda Demiralp",
+  "github": "aardademiralp",
+  "course": "MYO062",
+  "slug": "bundle-lens",
+  "note": "BundleLens — scope-gated client-side JS bundle, sourcemap, entropy-assisted masked secret & DOM-XSS sink auditor with SHA-256 drift alerts on Workers and tgcloud. Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/106",
+  "status": "reserved",
+  "date": "2026-12-15"
+}
