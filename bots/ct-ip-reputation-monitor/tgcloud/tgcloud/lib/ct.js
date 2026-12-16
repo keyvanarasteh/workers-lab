@@ -1,0 +1,100 @@
+// Pure JS CT & public IPv4/IPv6 helpers for Telegram Serverless (no URL / TextEncoder / Buffer).
+
+const ROOT_DOMAIN_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const SUBDOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const IPV6_RE = /^[0-9a-f:]{2,39}$/;
+
+export function normalizeRootDomain(raw) {
+  const cleaned = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '')
+    .replace(/^\*\./, '');
+  if (!ROOT_DOMAIN_RE.test(cleaned)) return null;
+  if (cleaned.endsWith('.local') || cleaned.endsWith('.internal') || cleaned === 'localhost') return null;
+  return cleaned;
+}
+
+function isPrivateIpv4(a, b) {
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isPrivateIpv6(ip) {
+  if (ip === '::' || ip === '::1') return true;
+  if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+  if (ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) return true;
+  if (ip.startsWith('ff') || ip.startsWith('::ffff:')) return true;
+  return false;
+}
+
+/** Fail-closed public IPv4/IPv6 validator. Returns `{ ip, version }` or `{ error }`. */
+export function validatePublicIp(raw) {
+  const ip = String(raw || '').trim().toLowerCase();
+  const v4 = IPV4_RE.exec(ip);
+  if (v4) {
+    const octs = [Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4])];
+    if (octs.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return { error: 'Invalid IPv4 address.' };
+    if (isPrivateIpv4(octs[0], octs[1])) return { error: 'Refused (fail-closed): private or reserved IPv4 address.' };
+    return { ip, version: 4 };
+  }
+  if (ip.includes(':') && IPV6_RE.test(ip) && !ip.includes(':::')) {
+    if (isPrivateIpv6(ip)) return { error: 'Refused (fail-closed): private, loopback, or reserved IPv6 address.' };
+    return { ip, version: 6 };
+  }
+  return { error: 'Invalid IPv4 or IPv6 address.' };
+}
+
+export function parseCrtShEntries(payload, rootDomain, maxItems = 40) {
+  if (!Array.isArray(payload)) return [];
+  const seen = new Map();
+  const suffix = `.${rootDomain}`;
+  for (const row of payload) {
+    if (!row || typeof row !== 'object') continue;
+    const rawName = String(row.name_value || '');
+    const issuer = String(row.issuer_name || 'unknown').slice(0, 120);
+    for (const line of rawName.split(/\r?\n/)) {
+      const candidate = line.trim().toLowerCase().replace(/^\*\./, '');
+      if (!SUBDOMAIN_RE.test(candidate)) continue;
+      if (candidate !== rootDomain && !candidate.endsWith(suffix)) continue;
+      if (!seen.has(candidate)) {
+        seen.set(candidate, issuer);
+        if (seen.size >= maxItems) break;
+      }
+    }
+    if (seen.size >= maxItems) break;
+  }
+  return Array.from(seen.entries()).map(([subdomain, issuer]) => ({ subdomain, issuer }));
+}
+
+export function parseRdapResponse(ip, version, data) {
+  if (!data || typeof data !== 'object') {
+    return { ip, version, verdict: 'unknown', org: 'Unknown', country: '-', handle: '-' };
+  }
+  const org = String(data.name || 'Unknown').slice(0, 100);
+  const country = String(data.country || '-').slice(0, 8);
+  const handle = String(data.handle || '-').slice(0, 48);
+  const suspicious = /tor|bulletproof|proxy|vpn|scanner/i.test(org);
+  const verdict = suspicious ? 'caution' : org !== 'Unknown' ? 'clean' : 'unknown';
+  return { ip, version, verdict, org, country, handle };
+}
+
+export function makeId(len = 14) {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let out = '';
+  for (let i = 0; i < len; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return out;
+}
+
+export function utcDayKey() {
+  return new Date().toISOString().slice(0, 10);
+}

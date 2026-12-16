@@ -1,0 +1,188 @@
+import { cache, db, fetch as tgFetch, tasks } from 'sdk';
+import { desc, eq } from 'sdk/db';
+import { ctDomains, ctIpLookups, ctSubdomains } from '../schema.js';
+import { requireAdmin } from './engine/admin.js';
+import { createBot } from './engine/bot.js';
+import { escapeHtml } from './engine/format.js';
+import { inlineKeyboard } from './engine/keyboard.js';
+import { UserError } from './engine/validate.js';
+import { makeId, normalizeRootDomain, parseCrtShEntries, parseRdapResponse, utcDayKey, validatePublicIp } from './ct.js';
+
+export const DAILY_IP_QUOTA = 20;
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+export async function wipeUser(chatId) {
+  await db.delete(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).run();
+  await db.delete(ctDomains).where(eq(ctDomains.chatId, chatId)).run();
+  await db.delete(ctIpLookups).where(eq(ctIpLookups.userId, chatId)).run();
+}
+
+export async function syncDomain(chatId, rootDomain) {
+  const res = await tgFetch(`https://crt.sh/?q=%25.${encodeURIComponent(rootDomain)}&output=json`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) return { total: 0, added: [] };
+  const payload = await res.json();
+  const entries = parseCrtShEntries(payload, rootDomain, 40);
+  const existing = await db.select().from(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).all();
+  const seen = new Set(existing.map((e) => e.subdomain));
+  const added = [];
+  const now = nowSec();
+
+  for (const item of entries) {
+    if (seen.has(item.subdomain)) continue;
+    seen.add(item.subdomain);
+    added.push(item.subdomain);
+    await db.insert(ctSubdomains).values({
+      id: `${chatId}:${item.subdomain}`.slice(0, 120),
+      chatId,
+      rootDomain,
+      subdomain: item.subdomain,
+      issuer: item.issuer,
+      status: 'new',
+      firstSeenAt: now,
+    }).onConflictDoUpdate({ target: ctSubdomains.id, set: { issuer: item.issuer } }).run();
+  }
+
+  if (added.length) {
+    await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(0, 15) });
+  }
+  return { total: entries.length, added };
+}
+
+export const commands = {
+  domain: {
+    description: 'Manage allow-listed root domains (add/del/list, admin)',
+    run: async ({ userId, chatId, args, reply }) => {
+      await requireAdmin(userId);
+      const parts = args.trim().split(/\s+/).filter(Boolean);
+      const action = (parts[0] || 'list').toLowerCase();
+
+      if (action === 'list') {
+        const list = await db.select().from(ctDomains).where(eq(ctDomains.chatId, chatId)).all();
+        if (!list.length) return reply('Allowed root domain list is empty (fail-closed). Add one with /domain add <domain>.');
+        return reply(`<b>Allow-Listed Root Domains</b>\n\n${list.map((d) => `• <code>${escapeHtml(d.rootDomain)}</code>`).join('\n')}`);
+      }
+
+      if (action === 'add' && parts[1]) {
+        const domain = normalizeRootDomain(parts[1]);
+        if (!domain) throw new UserError('Invalid or private root domain.');
+        const id = `${chatId}:${domain}`;
+        await db.insert(ctDomains).values({ id, chatId, rootDomain: domain, createdAt: nowSec() })
+          .onConflictDoUpdate({ target: ctDomains.id, set: { rootDomain: domain } })
+          .run();
+        return reply(`Added allow-listed root domain: <code>${escapeHtml(domain)}</code>`);
+      }
+
+      if (action === 'del' && parts[1]) {
+        const domain = normalizeRootDomain(parts[1]);
+        if (!domain) throw new UserError('Invalid root domain.');
+        await db.delete(ctDomains).where(eq(ctDomains.id, `${chatId}:${domain}`)).run();
+        return reply(`Removed root domain: <code>${escapeHtml(domain)}</code>`);
+      }
+
+      throw new UserError('Usage: /domain add <root-domain> | /domain del <root-domain> | /domain list');
+    },
+  },
+  scan: {
+    description: 'Run CT poll for an allow-listed domain (admin)',
+    run: async ({ userId, chatId, args, reply }) => {
+      await requireAdmin(userId);
+      const list = await db.select().from(ctDomains).where(eq(ctDomains.chatId, chatId)).all();
+      const allowed = list.map((d) => d.rootDomain);
+      if (!allowed.length) throw new UserError('Allowed root domain list is empty (fail-closed).');
+      const target = args.trim() ? normalizeRootDomain(args.trim()) : allowed[0];
+      if (!target || !allowed.includes(target)) {
+        throw new UserError(`Refused (fail-closed): ${args.trim()} is not in the allow-listed domains.`);
+      }
+      const { total, added } = await syncDomain(chatId, target);
+      return reply(`<b>CT Poll Complete</b> (<code>${escapeHtml(target)}</code>)\nTotal unique: ${total}\nNewly discovered: ${added.length}`);
+    },
+  },
+  subdomains: {
+    description: 'List discovered CT subdomains',
+    run: async ({ chatId, reply }) => {
+      const list = await db.select().from(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).orderBy(desc(ctSubdomains.firstSeenAt)).limit(8).all();
+      if (!list.length) return reply('No subdomains discovered yet.');
+      const lines = list.map((s) => `• <code>${escapeHtml(s.subdomain)}</code> [${escapeHtml(s.status)}]`);
+      const kb = list.slice(0, 4).map((s) => [
+        { text: `Ack ${s.subdomain.slice(0, 14)}`, data: `ct:ack:${s.id.slice(0, 50)}` },
+      ]);
+      await reply(`<b>Discovered Subdomains (CT)</b>\n\n${lines.join('\n')}`, { reply_markup: inlineKeyboard(kb) });
+    },
+  },
+  ip: {
+    description: 'Quota-enforced public IPv4/IPv6 reputation lookup',
+    run: async ({ userId, args, reply }) => {
+      const raw = args.trim();
+      if (!raw) throw new UserError('Usage: /ip <public-ipv4-or-ipv6>');
+      const check = validatePublicIp(raw);
+      if (check.error) throw new UserError(check.error);
+
+      const quotaKey = `ct:q:${userId}:${utcDayKey()}`;
+      const used = await cache.incr(quotaKey, 1, { ttl: 86_400 });
+      if (used > DAILY_IP_QUOTA) {
+        throw new UserError(`Daily IP lookup quota exceeded (${DAILY_IP_QUOTA}/day).`);
+      }
+
+      const cacheKey = `ct:ip:${check.ip.replace(/[^a-z0-9.:-]/g, '_')}`;
+      let report = await cache.get(cacheKey);
+      let cached = Boolean(report);
+      if (!report) {
+        const res = await tgFetch(`https://rdap.org/ip/${encodeURIComponent(check.ip)}`, {
+          headers: { Accept: 'application/rdap+json, application/json' },
+        });
+        const data = res.ok ? await res.json() : null;
+        report = parseRdapResponse(check.ip, check.version, data);
+        await cache.set(cacheKey, report, { ttl: 21_600 });
+      }
+
+      await db.insert(ctIpLookups).values({
+        id: makeId(16),
+        userId,
+        ip: report.ip,
+        version: report.version,
+        verdict: report.verdict,
+        org: report.org,
+        country: report.country,
+        createdAt: nowSec(),
+      }).run();
+
+      await reply(
+        `<b>IP Reputation Report</b>\n` +
+        `IP: <code>${escapeHtml(report.ip)}</code> (IPv${report.version})\n` +
+        `Verdict: <b>${escapeHtml(report.verdict.toUpperCase())}</b>${cached ? ' (cached)' : ''}\n` +
+        `Org: ${escapeHtml(report.org)} | Country: ${escapeHtml(report.country)}\n` +
+        `Quota left today: ${Math.max(0, DAILY_IP_QUOTA - used)}/${DAILY_IP_QUOTA}`,
+      );
+    },
+  },
+  quota: {
+    description: 'Check daily IP lookup quota',
+    run: async ({ userId, reply }) => {
+      const quotaKey = `ct:q:${userId}:${utcDayKey()}`;
+      const used = Number((await cache.get(quotaKey)) || 0);
+      return reply(`Daily IP lookup quota: <b>${used}/${DAILY_IP_QUOTA}</b> (remaining: ${Math.max(0, DAILY_IP_QUOTA - used)}).`);
+    },
+  },
+};
+
+export const bot = createBot({
+  title: 'CT Subdomain & IP Monitor',
+  commands,
+  privacyLines: [
+    'Stores only allow-listed root domains, discovered subdomains, and 7-day public IP lookup summaries.',
+  ],
+  forgetHooks: [wipeUser],
+  callbacks: {
+    'ct:ack:': async ({ userId, chatId, rest, reply }) => {
+      await requireAdmin(userId);
+      const row = await db.select().from(ctSubdomains).where(eq(ctSubdomains.id, rest)).get();
+      if (!row || row.chatId !== chatId) return reply('Subdomain entry not found.');
+      await db.insert(ctSubdomains).values({ ...row, status: 'acked' })
+        .onConflictDoUpdate({ target: ctSubdomains.id, set: { status: 'acked' } })
+        .run();
+      await reply(`Marked <code>${escapeHtml(row.subdomain)}</code> as <b>acked</b>.`);
+    },
+  },
+});

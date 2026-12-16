@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CT Subdomain &amp; IP Monitor — BGT207</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: var(--tg-theme-bg-color, #0f172a); color: var(--tg-theme-text-color, #f1f5f9); }
+    h1 { font-size: 1.2rem; margin: 0 0 8px; }
+    h2 { font-size: 1rem; margin: 16px 0 8px; opacity: 0.9; }
+    .card { background: rgba(255,255,255,0.06); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+    .muted { opacity: 0.7; font-size: 0.85rem; }
+    button { background: #0284c7; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>CT Subdomain &amp; IP Monitor (WRK-05)</h1>
+  <p class="muted">Certificate Transparency subdomain diffs &amp; public IP reputation dashboard.</p>
+  <button id="refreshBtn" type="button">Refresh</button>
+  <div id="status" class="muted" style="margin-top:8px;">Loading...</div>
+  <h2>Allow-Listed Root Domains</h2>
+  <div id="domains" class="card"></div>
+  <h2>Discovered Subdomains</h2>
+  <div id="subdomains" class="card"></div>
+  <h2>Recent IP Reputation Lookups</h2>
+  <div id="lookups" class="card"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
