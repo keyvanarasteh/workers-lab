@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Firewall Policy Linter &amp; Product Finder</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <p class="eyebrow">BGT207 · WRK-09</p>
+      <h1>Firewall Policy Linter</h1>
+      <p id="status" class="muted">Connecting to Telegram…</p>
+    </header>
+
+    <nav class="tabs" aria-label="Views">
+      <button id="tab-lint" type="button" class="tab active">Policy Linter</button>
+      <button id="tab-finder" type="button" class="tab">Product Finder</button>
+    </nav>
+
+    <section id="panel-lint" class="panel">
+      <label for="rules-input" class="label">UFW or nftables Ruleset</label>
+      <textarea id="rules-input" rows="6" placeholder="ufw default allow incoming&#10;ufw allow 22/tcp&#10;ufw allow 443/tcp"></textarea>
+      <div class="row">
+        <button id="btn-sample-bad" type="button" class="secondary">Load Risky Sample</button>
+        <button id="btn-sample-good" type="button" class="secondary">Load Hardened Sample</button>
+      </div>
+      <button id="btn-audit" type="button" class="primary">Audit Firewall Policy</button>
+      <div id="lint-result" class="card" hidden></div>
+    </section>
+
+    <section id="panel-finder" class="panel" hidden>
+      <label for="seg-select" class="label">Deployment Segment</label>
+      <select id="seg-select">
+        <option value="all">All Segments</option>
+        <option value="smb">SMB / Lab</option>
+        <option value="branch">Branch / Campus</option>
+        <option value="datacenter">Data Center</option>
+        <option value="cloud">Cloud / Edge</option>
+      </select>
+      <label class="check">
+        <input id="oss-only" type="checkbox">
+        <span>Open-source platforms only</span>
+      </label>
+      <button id="btn-find" type="button" class="primary">Find Firewall Appliances</button>
+      <div id="finder-result" class="list"></div>
+    </section>
+
+    <p id="error" class="error" role="alert" hidden></p>
+  </main>
+</body>
+</html>

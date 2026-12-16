@@ -1,0 +1,39 @@
+{
+  "id": "WRK-09",
+  "slug": "firewall-policy-linter",
+  "name": "Firewall Policy Linter",
+  "course": "BGT207",
+  "author": {
+    "name": "GvnTech",
+    "github": "GvnTech-cmd"
+  },
+  "summary": "Audits UFW and nftables firewall rulesets for risky exposures and recommends enterprise firewall appliances.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "kv",
+    "d1",
+    "queues",
+    "cron",
+    "callbacks",
+    "endpoints",
+    "miniapp"
+  ],
+  "commands": [
+    "lint",
+    "profiles",
+    "finder",
+    "history",
+    "subscribe",
+    "unsubscribe",
+    "advisory"
+  ],
+  "dataStored": [
+    "firewall_lint_logs table (id, chat_id, user_id, engine, ruleset_snippet, risk_score, severity, findings_json, created_at) — cleared by /forget",
+    "firewall_subscribers table (chat_id, added_by, created_at) — cleared by /forget",
+    "tgcloud users & firewall_checks tables (user_id, first_name, engine, risk_score, severity, summary, created_at) — cleared by /forget",
+    "KV best-effort cache keys fw:latest:<userId> (30-day TTL)"
+  ]
+}
