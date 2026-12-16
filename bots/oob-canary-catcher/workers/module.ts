@@ -10,8 +10,6 @@ import {
 } from './scope';
 
 const TOKEN_TTL_SEC = 7 * 86_400;
-const KV_CACHE_TTL_SEC = 86_400;
-const KV_TOKEN_PREFIX = 'oob:tok:';
 const MAX_HITS_PER_TOKEN = 200;
 
 export interface OobTokenRow {
@@ -53,29 +51,18 @@ export interface OobAlertPayload {
   userAgent: string;
 }
 
-/** KV allows 1,000 writes/day: catch refused writes so D1 remains authoritative. */
-async function tryCacheToken(cache: KVNamespace, tokenId: string, meta: { chatId: number; expiresAt: number }): Promise<void> {
-  try {
-    await cache.put(`${KV_TOKEN_PREFIX}${tokenId}`, JSON.stringify(meta), { expirationTtl: KV_CACHE_TTL_SEC });
-  } catch (err) {
-    log('warn', 'oob-canary-catcher kv put skipped', { tokenId, error: String(err) });
-  }
-}
-
-async function tryDeleteCachedToken(cache: KVNamespace, tokenId: string): Promise<void> {
-  try {
-    await cache.delete(`${KV_TOKEN_PREFIX}${tokenId}`);
-  } catch (err) {
-    log('warn', 'oob-canary-catcher kv delete skipped', { tokenId, error: String(err) });
-  }
-}
-
 async function listScopes(db: D1Database, chatId: number): Promise<string[]> {
   const { results } = await db
     .prepare('SELECT target FROM oob_scopes WHERE chat_id = ? ORDER BY created_at DESC')
     .bind(chatId)
     .all<{ target: string }>();
   return results.map((r) => r.target);
+}
+
+function auditStmt(db: D1Database, actorId: number, action: string, target: string, detail: string) {
+  return db
+    .prepare('INSERT INTO oob_audit_log (actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(actorId, action, target.slice(0, 120), detail.slice(0, 240), nowSec());
 }
 
 async function recordAudit(
@@ -85,10 +72,7 @@ async function recordAudit(
   target: string,
   detail: string,
 ): Promise<void> {
-  await db
-    .prepare('INSERT INTO oob_audit_log (actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(actorId, action, target.slice(0, 120), detail.slice(0, 240), nowSec())
-    .run();
+  await auditStmt(db, actorId, action, target, detail).run();
 }
 
 function callbackUrlFor(env: Env, tokenId: string): string {
@@ -163,16 +147,23 @@ export async function handleOobCallback(
     }
   }
 
-  const insertRes = await env.DB
+  const insertStmt = env.DB
     .prepare(
       'INSERT INTO oob_hits (token_id, chat_id, method, path, ip_hash, user_agent, headers_json, body_preview, created_at) ' +
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .bind(tokenId, token.chat_id, req.method, path, ipHash, userAgent, headersJson, bodyPreview, now)
-    .run();
+    .bind(tokenId, token.chat_id, req.method, path, ipHash, userAgent, headersJson, bodyPreview, now);
+  const logStmt = auditStmt(env.DB, token.chat_id, 'oob_hit', token.scope_target, `token=${tokenId} method=${req.method} ip=${ipHash}`);
 
-  const hitId = Number(insertRes.meta?.last_row_id ?? 0);
-  await recordAudit(env.DB, token.chat_id, 'oob_hit', token.scope_target, `token=${tokenId} method=${req.method} ip=${ipHash}`);
+  let hitId = 0;
+  if (typeof env.DB.batch === 'function') {
+    const [insertRes] = await env.DB.batch([insertStmt, logStmt]);
+    hitId = Number(insertRes?.meta?.last_row_id ?? 0);
+  } else {
+    const insertRes = await insertStmt.run();
+    await logStmt.run();
+    hitId = Number(insertRes.meta?.last_row_id ?? 0);
+  }
 
   if (env.TASKS) {
     const payload: OobAlertPayload = {
@@ -336,15 +327,15 @@ export default defineModule({
       const expiresAt = now + TOKEN_TTL_SEC;
       const url = callbackUrlFor(c.env, tokenId);
 
-      await c.env.DB
+      const tokStmt = c.env.DB
         .prepare(
           'INSERT INTO oob_tokens (token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at) ' +
           'VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?)',
         )
-        .bind(tokenId, c.chatId, 'oob_url', label, target, url, now, expiresAt)
-        .run();
-      await tryCacheToken(c.env.CACHE, tokenId, { chatId: c.chatId, expiresAt });
-      await recordAudit(c.env.DB, c.userId ?? c.chatId, 'mint_oob', target, `token=${tokenId}`);
+        .bind(tokenId, c.chatId, 'oob_url', label, target, url, now, expiresAt);
+      const logStmt = auditStmt(c.env.DB, c.userId, 'mint_oob', target, `token=${tokenId}`);
+      if (typeof c.env.DB.batch === 'function') await c.env.DB.batch([tokStmt, logStmt]);
+      else { await tokStmt.run(); await logStmt.run(); }
 
       return c.replyWithKeyboard(
         c.t('mint_ok', { tokenId, target: escapeHtml(target), url: escapeHtml(url) }),
@@ -382,15 +373,15 @@ export default defineModule({
       const url = callbackUrlFor(c.env, tokenId);
       const decoy = buildDecoyPayload(kind, tokenId, url);
 
-      await c.env.DB
+      const tokStmt = c.env.DB
         .prepare(
           'INSERT INTO oob_tokens (token_id, chat_id, kind, label, scope_target, decoy_value, active, hit_count, created_at, expires_at) ' +
           'VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?)',
         )
-        .bind(tokenId, c.chatId, kind, label, target, decoy, now, expiresAt)
-        .run();
-      await tryCacheToken(c.env.CACHE, tokenId, { chatId: c.chatId, expiresAt });
-      await recordAudit(c.env.DB, c.userId ?? c.chatId, 'mint_canary', target, `kind=${kind} token=${tokenId}`);
+        .bind(tokenId, c.chatId, kind, label, target, decoy, now, expiresAt);
+      const logStmt = auditStmt(c.env.DB, c.userId, 'mint_canary', target, `kind=${kind} token=${tokenId}`);
+      if (typeof c.env.DB.batch === 'function') await c.env.DB.batch([tokStmt, logStmt]);
+      else { await tokStmt.run(); await logStmt.run(); }
 
       return c.replyWithKeyboard(
         c.t('canary_ok', { kind, tokenId, target: escapeHtml(target), decoy: escapeHtml(decoy) }),
@@ -425,7 +416,9 @@ export default defineModule({
     }));
 
     r.onCommand('revoke', guarded(ownerOnly(), async (c, cmd) => {
-      if (c.chatId == null) throw new UserError('Chat required.');
+      if (c.chatId == null || c.userId == null || c.chatId !== c.userId) {
+        throw new UserError('Run sensitive OOB commands in a private chat with the bot.');
+      }
       const tokenId = cmd.args.trim().toLowerCase();
       if (!isValidTokenId(tokenId)) throw new UserError(c.t('revoke_usage'));
 
@@ -433,8 +426,7 @@ export default defineModule({
         .prepare('UPDATE oob_tokens SET active = 0 WHERE token_id = ? AND chat_id = ?')
         .bind(tokenId, c.chatId)
         .run();
-      await tryDeleteCachedToken(c.env.CACHE, tokenId);
-      await recordAudit(c.env.DB, c.userId ?? c.chatId, 'revoke_token', tokenId, 'manual');
+      await recordAudit(c.env.DB, c.userId, 'revoke_token', tokenId, 'manual');
 
       if (!res.meta?.changes) return c.reply(c.t('revoke_missing', { tokenId }));
       return c.reply(c.t('revoke_ok', { tokenId }));
@@ -457,7 +449,9 @@ export default defineModule({
     }));
 
     r.onCallbackPrefix('oob:inspect:', async (c, { rest }) => {
-      if (!isGlobalAdmin(c)) return c.answer(c.t('admins_only'), { show_alert: true });
+      if (!isGlobalAdmin(c) || c.chatId == null || c.userId == null || c.chatId !== c.userId) {
+        return c.answer(c.t('admins_only'), { show_alert: true });
+      }
       const hitId = Number(rest);
       if (!Number.isInteger(hitId) || hitId <= 0 || c.chatId == null) {
         return c.answer(c.t('hit_not_found'), { show_alert: true });
@@ -482,17 +476,18 @@ export default defineModule({
     });
 
     r.onCallbackPrefix('oob:revoke:', async (c, { rest }) => {
-      if (!isGlobalAdmin(c)) return c.answer(c.t('admins_only'), { show_alert: true });
+      if (!isGlobalAdmin(c) || c.chatId == null || c.userId == null || c.chatId !== c.userId) {
+        return c.answer(c.t('admins_only'), { show_alert: true });
+      }
       const tokenId = rest.trim().toLowerCase();
-      if (!isValidTokenId(tokenId) || c.chatId == null) {
+      if (!isValidTokenId(tokenId)) {
         return c.answer('Invalid token.', { show_alert: true });
       }
       await c.env.DB
         .prepare('UPDATE oob_tokens SET active = 0 WHERE token_id = ? AND chat_id = ?')
         .bind(tokenId, c.chatId)
         .run();
-      await tryDeleteCachedToken(c.env.CACHE, tokenId);
-      await recordAudit(c.env.DB, c.userId ?? c.chatId, 'revoke_token', tokenId, 'callback');
+      await recordAudit(c.env.DB, c.userId, 'revoke_token', tokenId, 'callback');
       await c.answer('Revoked.');
       return c.reply(c.t('revoke_ok', { tokenId }));
     });
@@ -512,10 +507,17 @@ export default defineModule({
     en: 'oob-canary-catcher stores only your authorized scope list, minted OOB/canary tokens, minimized/hashed interaction metadata (7-day retention), and audit logs. /forget deletes all records.',
   },
   async forget(db, userId) {
-    await db.prepare('DELETE FROM oob_hits WHERE chat_id = ?').bind(userId).run();
-    await db.prepare('DELETE FROM oob_tokens WHERE chat_id = ?').bind(userId).run();
-    await db.prepare('DELETE FROM oob_scopes WHERE chat_id = ?').bind(userId).run();
-    await db.prepare('DELETE FROM oob_audit_log WHERE actor_id = ?').bind(userId).run();
+    const stmts = [
+      db.prepare('DELETE FROM oob_hits WHERE chat_id = ?').bind(userId),
+      db.prepare('DELETE FROM oob_tokens WHERE chat_id = ?').bind(userId),
+      db.prepare('DELETE FROM oob_scopes WHERE chat_id = ?').bind(userId),
+      db.prepare('DELETE FROM oob_audit_log WHERE actor_id = ?').bind(userId),
+    ];
+    if (typeof db.batch === 'function') {
+      await db.batch(stmts);
+    } else {
+      for (const s of stmts) await s.run();
+    }
   },
   async cleanup(c: BotContext) {
     const now = nowSec();

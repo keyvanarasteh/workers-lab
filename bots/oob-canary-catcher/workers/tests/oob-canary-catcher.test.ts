@@ -163,10 +163,10 @@ test('oob-canary-catcher: HTTP OOB catcher records in-scope hit, hashes IP, and 
   assert.equal(String(recordedHits[0]![4]).length, 16);
   // Stored headers must parse to allowed keys only — never raw client IP, Authorization, or Cookie
   const parsedHeaders = JSON.parse(String(recordedHits[0]![6])) as Record<string, string>;
-  assert.equal('authorization' in parsedHeaders, false);
-  assert.equal('cookie' in parsedHeaders, false);
-  assert.equal('cf-connecting-ip' in parsedHeaders, false);
-  assert.equal('x-forwarded-for' in parsedHeaders, false);
+  const allowedKeys = new Set(['user-agent', 'host', 'cf-ipcountry', 'referer', 'origin', 'content-type', 'accept']);
+  for (const key of Object.keys(parsedHeaders)) {
+    assert.ok(allowedKeys.has(key), `unexpected forensic header key: ${key}`);
+  }
   assert.equal(parsedHeaders['user-agent'], 'LabAgent/2.0');
   assert.equal(queued.length, 1);
 
