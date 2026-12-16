@@ -1,0 +1,10 @@
+{
+  "id": "WRK-02",
+  "name": "Efe Doğu",
+  "github": "EfeDogu1",
+  "course": "BGT207",
+  "slug": "firewall-cve-patch-triage",
+  "note": "BGT207 WRK-02: Vendor firewall CVE and asset patch triage hub across FortiGate, pfSense, OPNsense, and Sophos with D1 inventory, CVSS filtering, and queue/callback patch tracking.",
+  "status": "reserved",
+  "date": "2026-12-17"
+}
