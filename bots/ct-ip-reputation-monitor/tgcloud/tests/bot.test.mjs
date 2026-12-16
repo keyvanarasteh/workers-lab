@@ -66,7 +66,6 @@ evil.org', issuer_name: 'LetsEncrypt' }];
   const forgetBtn = sent()[sent().length - 1].reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data;
   await bot.callbackQuery({ id: 'cb1', from: { id: 42 }, message: { chat: { id: 42 } }, data: forgetBtn });
   assert.equal(await db.$count(ctDomains), 0);
-  assert.equal(await db.$count(ctDomains), 0);
   assert.equal(await db.$count(ctSubdomains), 0);
   assert.equal(await db.$count(ctIpLookups), 0);
   assert.equal(await db.$count(ctIpQuotas), 0);

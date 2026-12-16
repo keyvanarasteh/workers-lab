@@ -20,16 +20,7 @@ function stableSubdomainId(chatId, rootDomain, subdomain) {
   }
   return [a,b,c,d].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
 }
-function stableSubdomainId(chatId, rootDomain, subdomain) {
-  const input = `${chatId}:${rootDomain}:${subdomain}`;
-  let a = 2166136261, b = 2246822519, c = 3266489917, d = 668265263;
-  for (let i = 0; i < input.length; i++) {
-    const n = input.charCodeAt(i);
-    a = Math.imul(a ^ n, 16777619); b = Math.imul(b ^ n, 3266489917);
-    c = Math.imul(c ^ n, 2246822519); d = Math.imul(d ^ n, 668265263);
-  }
-  return [a,b,c,d].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
-}
+
 
 export async function wipeUser(chatId) {
   await db.delete(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).run();
