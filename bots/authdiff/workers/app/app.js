@@ -2,9 +2,10 @@
 // Serverless (Telegram.WebApp.Serverless.call). Every value is rendered with textContent, never innerHTML.
 const tg = window.Telegram?.WebApp;
 const $ = (id) => document.getElementById(id);
+const isTgCloud = document.querySelector('meta[name="tg-api"]')?.content === 'tgcloud';
 
 function call(name, payload = {}) {
-  if (tg?.Serverless && typeof tg.Serverless.call === 'function') {
+  if (isTgCloud && tg?.Serverless && typeof tg.Serverless.call === 'function') {
     return new Promise((resolve, reject) => {
       tg.Serverless.call(name, payload, (err, res) => (err ? reject(new Error(err.message || String(err))) : resolve(res)));
     });
