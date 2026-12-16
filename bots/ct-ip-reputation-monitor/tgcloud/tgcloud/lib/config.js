@@ -20,6 +20,16 @@ function stableSubdomainId(chatId, rootDomain, subdomain) {
   }
   return [a,b,c,d].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
 }
+function stableSubdomainId(chatId, rootDomain, subdomain) {
+  const input = `${chatId}:${rootDomain}:${subdomain}`;
+  let a = 2166136261, b = 2246822519, c = 3266489917, d = 668265263;
+  for (let i = 0; i < input.length; i++) {
+    const n = input.charCodeAt(i);
+    a = Math.imul(a ^ n, 16777619); b = Math.imul(b ^ n, 3266489917);
+    c = Math.imul(c ^ n, 2246822519); d = Math.imul(d ^ n, 668265263);
+  }
+  return [a,b,c,d].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+}
 
 export async function wipeUser(chatId) {
   await db.delete(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).run();
@@ -38,25 +48,24 @@ export async function syncDomain(chatId, rootDomain) {
   const existing = await db.select().from(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).all();
   const seen = new Set(existing.filter((e) => e.rootDomain === rootDomain).map((e) => e.subdomain));
   const added = [];
+  const addedIds = [];
   const now = nowSec();
 
   for (const item of entries) {
     if (seen.has(item.subdomain)) continue;
-    seen.add(item.subdomain);
-    added.push(item.subdomain);
-    await db.insert(ctSubdomains).values({
-      id: makeId(32),
-      chatId,
-      rootDomain,
-      subdomain: item.subdomain,
-      issuer: item.issuer,
-      status: 'new',
-      firstSeenAt: now,
-    }).onConflictDoUpdate({ target: ctSubdomains.id, set: { issuer: item.issuer } }).run();
+    const id = stableSubdomainId(chatId, rootDomain, item.subdomain);
+    try {
+      await db.insert(ctSubdomains).values({ id, chatId, rootDomain, subdomain: item.subdomain, issuer: item.issuer, status: 'new', firstSeenAt: now }).run();
+      seen.add(item.subdomain);
+      added.push(item.subdomain);
+      addedIds.push(id);
+    } catch (error) {
+      if (!/unique|constraint/i.test(String(error))) throw error;
+    }
   }
 
   if (added.length) {
-    for (let i = 0; i < added.length; i += 10) await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(i, i + 10) });
+    for (let i = 0; i < added.length; i += 10) await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(i, i + 10), ids: addedIds.slice(i, i + 10) });
   }
   return { total: entries.length, added };
 }
