@@ -1,0 +1,30 @@
+{
+  "id": "WPT-03",
+  "slug": "passive-recon",
+  "name": "Passive Recon",
+  "course": "MYO062",
+  "author": {
+    "name": "Kadir Erkan",
+    "github": "apo536098-wq"
+  },
+  "summary": "Scope-gated passive recon bot for CT subdomain diffs, DoH DNS posture, HTTP/TLS header grading, and OSV.dev lookups.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "d1",
+    "kv",
+    "cron",
+    "callbacks"
+  ],
+  "commands": [
+    "scope",
+    "recon",
+    "osv",
+    "roe"
+  ],
+  "dataStored": [
+    "recon_targets and recon_runs tables in D1, ct:* subdomain snapshots in KV — cleared by /forget"
+  ]
+}
