@@ -1,0 +1,22 @@
+{
+  "id": "WRK-30",
+  "slug": "fleet-shield",
+  "name": "Fleet Shield",
+  "course": "BGT207",
+  "author": {
+    "name": "Muhammet Eren Çapan",
+    "github": "Winslowe"
+  },
+  "summary": "Federated blocklist and firewall orchestrator for small server fleets with HMAC-authenticated ingest, cross-server IP correlation, signed per-agent blocklists, auto-expiring bans, and audit logging.",
+  "videoUrl": "https://youtu.be/4KFFVhkPq2A",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["kv", "d1", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": ["servers", "agent_add", "agent_del", "bans", "ban", "unban", "allow", "digest", "report"],
+  "dataStored": [
+    "Workers D1 fs_agents (server slug, key_salt, SHA-256 key_hash, heartbeat timestamps; created_by anonymized on /forget)",
+    "Workers D1 fs_events & fs_nonces & fs_candidates (offending IP, jail name, server slug, timestamps — purged after 30 days)",
+    "Workers D1 fs_bans, fs_allowlist & fs_audit_log (IP/CIDR, TTL, action; user references anonymized to 0 on /forget) and fs_subscribers (deleted on /forget)",
+    "Workers KV CACHE key fs:blocklist (read-heavy signed blocklist snapshot + ETag, rebuilt only when active bans change)",
+    "tgcloud schema.js fs_servers, fs_bans, fs_reports, fs_allowlist, fs_audit (30-day retention; user rows/references cleared on /forget)"
+  ]
+}

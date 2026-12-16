@@ -1,0 +1,71 @@
+import type { Dictionary } from '@workers-lab/engine';
+
+export const tr: Dictionary = {
+  servers_empty: 'Henüz kayıtlı sunucu ajanı yok. Eklemek için: <code>/agent_add vps-1</code>',
+  servers_title: '<b>Fleet Shield — Kayıtlı Sunucular</b>',
+  agent_added:
+    '<b>Sunucu eklendi:</b> <code>{name}</code>\n' +
+    '<b>HMAC Anahtarı (yalnızca bir kez gösterilir):</b>\n<code>{key}</code>\n\n' +
+    'Bu anahtarı sunucudaki <code>/etc/fleet-shield.env</code> içine kaydedin. Bu sohbet artık otomatik uyarı alacak.',
+  agent_exists: '<code>{name}</code> adlı sunucu zaten kayıtlı. Yenilemek için önce <code>/agent_del {name}</code> çalıştırın.',
+  agent_deleted: '<code>{name}</code> sunucusu ve tek kullanımlık nonce kayıtları silindi.',
+  agent_missing: '<code>{name}</code> adlı kayıtlı sunucu bulunamadı.',
+  agent_usage: 'Kullanım: <code>/agent_add &lt;sunucu-adı&gt;</code>',
+  agent_del_usage: 'Kullanım: <code>/agent_del &lt;sunucu-adı&gt;</code>',
+  report_usage: 'Kullanım: <code>/report &lt;sunucu&gt; &lt;ip&gt; [jail]</code>',
+  report_recorded: 'Olay kaydedildi: <code>{server}</code> → <code>{ip}</code> ({jail}). Korelasyon kuyruğa alındı.',
+  report_allowlisted: '<code>{ip}</code> izinli listede (allow-list) olduğu için olay yoksayıldı.',
+  bans_empty: 'Şu anda aktif engelleme yok.',
+  bans_title: '<b>Aktif Engellemeler ({count})</b>',
+  ban_usage: 'Kullanım: <code>/ban &lt;ip|cidr&gt; [süre: 24h|7d] [sebep]</code>',
+  ban_ok: '<b>Engellendi:</b> <code>{target}</code>\nSüre: {ttl} · Sebep: {reason}',
+  ban_allowlisted: '<code>{target}</code> korumalı izinli listeyle (allow-list) çakışıyor.',
+  unban_usage: 'Kullanım: <code>/unban &lt;ip|cidr&gt;</code>',
+  unban_ok: 'Engel kaldırıldı: <code>{target}</code>',
+  unban_missing: '<code>{target}</code> için aktif engel bulunamadı.',
+  allow_empty: 'İzinli liste (allow-list) boş. Eklemek için: <code>/allow 198.51.100.0/24 ofis</code>',
+  allow_title: '<b>Korumalı İzinli Liste (Allow-list)</b>',
+  allow_added: 'Korumalı aralığa eklendi: <code>{cidr}</code>{deactivated}',
+  allow_removed: 'İzinli listeden çıkarıldı: <code>{cidr}</code>',
+  allow_missing: '<code>{cidr}</code> izinli listede bulunamadı.',
+  cb_decided_ban: '✅ Karar: <code>{ip}</code> <b>{ttl}</b> boyunca tüm filoda engellendi.',
+  cb_decided_ignore: '✅ Karar: <code>{ip}</code> uyarısı yoksayıldı.',
+  cb_decided_allow: '🛡 Karar: <code>{cidr}</code> korumalı izinli listeye eklendi.',
+  cb_not_found: 'Bu korelasyon kaydı artık mevcut değil.',
+  cb_unbanned: 'Engel kaldırıldı: {target}',
+};
+
+export const en: Dictionary = {
+  servers_empty: 'No servers registered yet. Add one with <code>/agent_add vps-1</code>.',
+  servers_title: '<b>Fleet Shield — Registered Servers</b>',
+  agent_added:
+    '<b>Server registered:</b> <code>{name}</code>\n' +
+    '<b>HMAC Key (shown once):</b>\n<code>{key}</code>\n\n' +
+    'Store this key on the host in <code>/etc/fleet-shield.env</code>. This chat is now subscribed to fleet alerts.',
+  agent_exists: 'Server <code>{name}</code> already exists. Remove it first with <code>/agent_del {name}</code>.',
+  agent_deleted: 'Removed server <code>{name}</code> and cleared its replay nonces.',
+  agent_missing: 'Server <code>{name}</code> was not found.',
+  agent_usage: 'Usage: <code>/agent_add &lt;server-name&gt;</code>',
+  agent_del_usage: 'Usage: <code>/agent_del &lt;server-name&gt;</code>',
+  report_usage: 'Usage: <code>/report &lt;server&gt; &lt;ip&gt; [jail]</code>',
+  report_recorded: 'Recorded event: <code>{server}</code> → <code>{ip}</code> ({jail}). Correlation queued.',
+  report_allowlisted: 'Ignored: <code>{ip}</code> matches the protected allow-list.',
+  bans_empty: 'No active fleet bans right now.',
+  bans_title: '<b>Active Fleet Bans ({count})</b>',
+  ban_usage: 'Usage: <code>/ban &lt;ip|cidr&gt; [ttl: 24h|7d] [reason]</code>',
+  ban_ok: '<b>Banned across fleet:</b> <code>{target}</code>\nTTL: {ttl} · Reason: {reason}',
+  ban_allowlisted: '<code>{target}</code> overlaps a protected allow-list range and cannot be banned.',
+  unban_usage: 'Usage: <code>/unban &lt;ip|cidr&gt;</code>',
+  unban_ok: 'Removed active ban for <code>{target}</code>.',
+  unban_missing: 'No active ban found for <code>{target}</code>.',
+  allow_empty: 'Allow-list is empty. Add a protected range with <code>/allow 198.51.100.0/24 office</code>.',
+  allow_title: '<b>Protected Allow-list</b>',
+  allow_added: 'Protected range added: <code>{cidr}</code>{deactivated}',
+  allow_removed: 'Removed from allow-list: <code>{cidr}</code>',
+  allow_missing: 'Range <code>{cidr}</code> was not in the allow-list.',
+  cb_decided_ban: '✅ Decided: banned <code>{ip}</code> across the fleet for <b>{ttl}</b>.',
+  cb_decided_ignore: '✅ Decided: ignored correlation alert for <code>{ip}</code>.',
+  cb_decided_allow: '🛡 Decided: added <code>{cidr}</code> to protected allow-list.',
+  cb_not_found: 'That correlation candidate no longer exists.',
+  cb_unbanned: 'Unbanned {target}',
+};

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Fleet Shield</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="hdr">
+      <h1>🛡 Fleet Shield</h1>
+      <p id="status" class="muted">Open this Mini App from Telegram.</p>
+    </header>
+
+    <section id="stats" class="grid" hidden>
+      <div class="card"><span class="label">Servers</span><strong id="st-servers">0</strong></div>
+      <div class="card"><span class="label">Active Bans</span><strong id="st-bans">0</strong></div>
+      <div class="card"><span class="label">Pending IPs</span><strong id="st-pending">0</strong></div>
+      <div class="card"><span class="label">Allow-list</span><strong id="st-allow">0</strong></div>
+    </section>
+
+    <section class="panel">
+      <h2>Pending Correlations</h2>
+      <ul id="candidates" class="list"></ul>
+    </section>
+
+    <section class="panel">
+      <h2>Active Bans</h2>
+      <ul id="bans" class="list"></ul>
+    </section>
+
+    <section class="panel">
+      <h2>Registered Servers</h2>
+      <ul id="servers" class="list"></ul>
+    </section>
+  </main>
+</body>
+</html>
