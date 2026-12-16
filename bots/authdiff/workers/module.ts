@@ -2,10 +2,12 @@ import {
   defineEndpoint, defineModule, escapeHtml, guarded, HttpError, isGlobalAdmin, list, log, rateLimit,
   type AppContext, type BotContext, type EndpointContext, type Middleware,
 } from '@workers-lab/engine';
+import { adminPage } from './admin';
 import { normalizeScopeEntry } from './batch';
 import { cellsOf, counts, findingText, matrixText, runLine } from './format';
 import { agentKeyFor, ingest, processBatch } from './ingest';
 import { en, tr } from './locales';
+import { mcp, mcpMethodNotAllowed } from './mcp';
 import { runButtons } from './notify';
 import {
   addScope, audit, cleanupOld, deleteRun, digestCounts, forgetAdmin, getFinding, getRun, listAudit, listFindings, listRuns,
@@ -243,7 +245,13 @@ export default defineModule({
       return null;
     });
   },
-  routes: [{ method: 'POST', path: '/ingest', handler: ingest }],
+  routes: [
+    { method: 'POST', path: '/ingest', handler: ingest },
+    { method: 'POST', path: '/mcp', handler: mcp },
+    { method: 'GET', path: '/mcp', handler: mcpMethodNotAllowed },
+    { method: 'DELETE', path: '/mcp', handler: mcpMethodNotAllowed },
+    { method: 'GET', path: '/admin', handler: adminPage },
+  ],
   endpoints: {
     ad_runs: epRuns, ad_matrix: epMatrix, ad_triage: epTriage, ad_scope: epScope, ad_rejections: epRejections, ad_upload: epUpload,
   },

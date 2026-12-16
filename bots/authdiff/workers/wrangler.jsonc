@@ -40,6 +40,8 @@
     "BOT_USERNAME": "REPLACE_WITH_BOT_USERNAME",
     "ADMIN_CHAT_IDS": "",
     "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "",
+    "ACCESS_ADMIN_AUD": "",
+    "ACCESS_ADMIN_EMAILS": ""
   }
 }

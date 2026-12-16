@@ -33,6 +33,8 @@
 
   <section id="tab-heatmap" hidden>
     <p id="run-title" class="muted">Pick a run.</p>
+    <div id="summary" class="stats" hidden></div>
+    <div class="toolbar"><button type="button" id="copy-report" hidden>Copy Markdown report</button><span id="copy-status" class="muted"></span></div>
     <div class="scroll"><table id="matrix"></table></div>
     <p class="legend"><span class="v red">bypass</span> <span class="v amber">leak / likely</span> <span class="v green">enforced</span> <span class="v grey">public / baseline / inconclusive</span></p>
     <div id="drawer" hidden>
@@ -56,6 +58,10 @@
 
   <section id="tab-upload" hidden>
     <p class="muted">Paste a batch written by <code>authdiff-agent.mjs --out run.json</code>. It is validated exactly like the signed route: empty scope or one out-of-scope host refuses the whole batch.</p>
+    <div class="row demo-row">
+      <button type="button" id="demo-inscope">Load Juice Shop lab sample</button>
+      <button type="button" id="demo-outscope">Load out-of-scope sample (example.com)</button>
+    </div>
     <textarea id="batch" rows="10" spellcheck="false" placeholder='{"version":1,...}'></textarea>
     <button type="button" id="send">Analyse</button>
     <p id="upload-result" class="muted"></p>

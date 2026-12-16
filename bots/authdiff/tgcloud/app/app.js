@@ -33,6 +33,7 @@ const SHORT = {
 
 let current = null;
 let selectedFinding = null;
+let selectedCell = null;
 
 function el(tag, text, cls) {
   const e = document.createElement(tag);
@@ -89,9 +90,29 @@ async function openRun(id) {
   }
 }
 
+function renderSummary(c) {
+  const box = $('summary');
+  box.textContent = '';
+  const items = [
+    ['red', (c.BOLA_CONFIRMED || 0) + (c.BFLA || 0) + (c.VERB_BYPASS || 0), 'Bypass / High'],
+    ['amber', (c.BOLA_LIKELY || 0) + (c.FIELD_LEAK || 0), 'Leak / Likely'],
+    ['green', c.ENFORCED || 0, 'Enforced'],
+  ];
+  for (const [cls, num, label] of items) {
+    const card = el('div', undefined, `stat ${cls}`);
+    card.append(el('span', String(num), 'stat-num'), el('span', label, 'stat-label'));
+    box.append(card);
+  }
+  box.hidden = false;
+  $('copy-report').hidden = false;
+  $('copy-status').textContent = '';
+}
+
 function renderMatrix() {
   const { run, cells, findings } = current;
+  selectedCell = null;
   $('run-title').textContent = `Run ${run.id} · ${run.label} · ${run.hosts}`;
+  renderSummary(run.counts || {});
   const table = $('matrix');
   table.textContent = '';
   const head = el('tr');
@@ -119,7 +140,12 @@ function renderMatrix() {
         const finding = findings.find((f) => f.req === cell.req && f.role === role && f.verdict === cell.verdict);
         if (finding) {
           td.tabIndex = 0;
-          td.addEventListener('click', () => openFinding(finding));
+          td.addEventListener('click', () => {
+            if (selectedCell) selectedCell.classList.remove('selected');
+            selectedCell = td;
+            td.classList.add('selected');
+            openFinding(finding);
+          });
         }
       }
       tr.append(td);
@@ -200,9 +226,81 @@ async function upload() {
   }
 }
 
+async function copyReport() {
+  if (!current) return;
+  const { run, findings } = current;
+  const c = run.counts || {};
+  const high = (c.BOLA_CONFIRMED || 0) + (c.BFLA || 0) + (c.VERB_BYPASS || 0);
+  const med = (c.BOLA_LIKELY || 0) + (c.FIELD_LEAK || 0);
+  const lines = [
+    `# AuthDiff Report — Run \`${run.id}\``,
+    '',
+    `- **Label:** ${run.label}`,
+    `- **Hosts:** ${run.hosts}`,
+    `- **Summary:** ${high} bypass/high · ${med} leak/likely · ${c.ENFORCED || 0} enforced`,
+    '',
+  ];
+  if (findings.length) {
+    lines.push('| # | Verdict | OWASP | Method & Endpoint | Role | Triage |', '|---|---|---|---|---|---|');
+    for (const f of findings) {
+      lines.push(`| ${f.id} | ${f.verdict} | ${f.owasp} | ${f.method} ${f.path_template} | ${f.role} | ${f.triage} |`);
+    }
+  } else {
+    lines.push('No authorization findings.');
+  }
+  const md = lines.join('\n');
+  const out = $('copy-status');
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+    await navigator.clipboard.writeText(md);
+    out.textContent = 'Markdown report copied.';
+  } catch {
+    out.textContent = 'Copy blocked by webview; use /matrix or /finding in chat.';
+  }
+}
+
+const DEMO_INSCOPE = {
+  version: 1,
+  agent: 'authdiff-agent/1.0',
+  label: 'juice-shop os-lab run',
+  roles: ['anon', 'user_a', 'user_b', 'admin'],
+  admin_roles: ['admin'],
+  created_at: '2026-12-16T00:00:00Z',
+  records: [
+    { req: 'basket-a', method: 'GET', url: 'http://192.168.56.10:3000/rest/basket/1', path_template: '/rest/basket/{id}', owner: 'user_a', admin_only: false, public: false, self: false, role: 'user_a', status: 200, body_len: 512, json_keys: ['data.id', 'data.UserId', 'data.Products'], body_sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', denied_hint: false, sensitive_keys: [] },
+    { req: 'basket-a', method: 'GET', url: 'http://192.168.56.10:3000/rest/basket/1', path_template: '/rest/basket/{id}', owner: 'user_a', admin_only: false, public: false, self: false, role: 'user_b', status: 200, body_len: 512, json_keys: ['data.id', 'data.UserId', 'data.Products'], body_sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', denied_hint: false, sensitive_keys: [] },
+    { req: 'basket-a', method: 'GET', url: 'http://192.168.56.10:3000/rest/basket/1', path_template: '/rest/basket/{id}', owner: 'user_a', admin_only: false, public: false, self: false, role: 'anon', status: 401, body_len: 32, json_keys: ['error'], body_sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', denied_hint: true, sensitive_keys: [] },
+    { req: 'basket-a', method: 'GET', url: 'http://192.168.56.10:3000/rest/basket/1', path_template: '/rest/basket/{id}', owner: 'user_a', admin_only: false, public: false, self: false, role: 'admin', status: 200, body_len: 512, json_keys: ['data.id', 'data.UserId', 'data.Products'], body_sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', denied_hint: false, sensitive_keys: [] },
+    { req: 'users-list', method: 'GET', url: 'http://192.168.56.10:3000/api/Users', path_template: '/api/Users', owner: null, admin_only: true, public: false, self: false, role: 'admin', status: 200, body_len: 1200, json_keys: ['data[].id', 'data[].email'], body_sha256: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', denied_hint: false, sensitive_keys: [] },
+    { req: 'users-list', method: 'GET', url: 'http://192.168.56.10:3000/api/Users', path_template: '/api/Users', owner: null, admin_only: true, public: false, self: false, role: 'user_b', status: 200, body_len: 1200, json_keys: ['data[].id', 'data[].email', 'data[].passwordHash'], body_sha256: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', denied_hint: false, sensitive_keys: ['passwordHash', 'email'] },
+    { req: 'users-list', method: 'GET', url: 'http://192.168.56.10:3000/api/Users', path_template: '/api/Users', owner: null, admin_only: true, public: false, self: false, role: 'anon', status: 401, body_len: 32, json_keys: ['error'], body_sha256: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', denied_hint: true, sensitive_keys: [] },
+    { req: 'products', method: 'GET', url: 'http://192.168.56.10:3000/api/Products', path_template: '/api/Products', owner: null, admin_only: false, public: true, self: false, role: 'anon', status: 200, body_len: 800, json_keys: ['data[].name', 'data[].price'], body_sha256: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', denied_hint: false, sensitive_keys: [] },
+  ],
+};
+
+const DEMO_OUTSCOPE = {
+  version: 1,
+  agent: 'authdiff-agent/1.0',
+  label: 'unauthorized host test',
+  roles: ['anon', 'admin'],
+  admin_roles: ['admin'],
+  created_at: '2026-12-16T00:00:00Z',
+  records: [
+    { req: 'ext-1', method: 'GET', url: 'https://example.com/api/users', path_template: '/api/users', owner: null, admin_only: true, public: false, self: false, role: 'anon', status: 200, body_len: 100, json_keys: ['id'], body_sha256: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff', denied_hint: false, sensitive_keys: [] },
+  ],
+};
+
+function loadDemo(sample, hint) {
+  $('batch').value = JSON.stringify(sample, null, 2);
+  $('upload-result').textContent = hint;
+}
+
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => showTab(b.dataset.tab));
 for (const b of document.querySelectorAll('[data-triage]')) b.addEventListener('click', () => triage(b.dataset.triage));
 $('send').addEventListener('click', upload);
+$('copy-report').addEventListener('click', copyReport);
+$('demo-inscope').addEventListener('click', () => loadDemo(DEMO_INSCOPE, 'Loaded Juice Shop lab sample (192.168.56.10:3000). Press Analyse.'));
+$('demo-outscope').addEventListener('click', () => loadDemo(DEMO_OUTSCOPE, 'Loaded out-of-scope sample (example.com). Press Analyse to test fail-closed refusal.'));
 
 tg?.ready?.();
 const startRun = new URLSearchParams(location.search).get('run') || tg?.initDataUnsafe?.start_param;

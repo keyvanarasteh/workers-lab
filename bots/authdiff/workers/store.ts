@@ -103,6 +103,12 @@ export async function listRuns(db: D1Database, adminId: number, limit = 10): Pro
   return results;
 }
 
+export async function listAllRuns(db: D1Database, limit = 20): Promise<RunRow[]> {
+  const { results } = await db.prepare('SELECT * FROM ad_runs ORDER BY created_at DESC, id LIMIT ?')
+    .bind(limit).all<RunRow>();
+  return results;
+}
+
 export async function getRun(db: D1Database, adminId: number, runId: string): Promise<RunRow | null> {
   return db.prepare('SELECT * FROM ad_runs WHERE id = ? AND admin_id = ?').bind(runId, adminId).first<RunRow>();
 }
@@ -139,6 +145,11 @@ export async function listAudit(db: D1Database, actorId: number, limit = 15, onl
     ? "SELECT * FROM ad_audit WHERE (actor_id = ? OR actor_id IS NULL) AND result <> 'ok' ORDER BY id DESC LIMIT ?"
     : 'SELECT * FROM ad_audit WHERE actor_id = ? OR actor_id IS NULL ORDER BY id DESC LIMIT ?';
   const { results } = await db.prepare(sql).bind(actorId, limit).all<AuditRow>();
+  return results;
+}
+
+export async function listAllAudit(db: D1Database, limit = 20): Promise<AuditRow[]> {
+  const { results } = await db.prepare('SELECT * FROM ad_audit ORDER BY id DESC LIMIT ?').bind(limit).all<AuditRow>();
   return results;
 }
 

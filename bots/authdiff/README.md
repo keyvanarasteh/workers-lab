@@ -55,6 +55,9 @@ flowchart LR
   GATE2 -->|ok| DIFF2[diff engine] --> TDB[(tgcloud db)]
   D1 --> TG[Admin private chat + Mini App heatmap]
   TDB --> TG
+  AI[AI Agent + agent/SKILL.md] -->|POST /m/authdiff/mcp Bearer| MCP[MCP Server]
+  MCP -->|read-only scope & findings| D1
+  ADM[Owner Cloudflare Access] -->|GET /m/authdiff/admin Access JWT| D1
 ```
 
 The diff engine (`workers/diff.ts`, `tgcloud/tgcloud/lib/diff.js`) and the validator (`workers/batch.ts`,
@@ -105,15 +108,39 @@ All commands are for `ADMIN_CHAT_IDS` only and work only in a private chat (find
 Buttons: **Heatmap** (Mini App), **Critical**, **Delete** (with confirmation), and **Confirm / False positive / Public**
 on each finding. Mini App tabs: Runs, Heatmap with a finding drawer, Scope & refusals, Upload.
 
-## Local agent
+## Local agent, MCP Server & Agent Skill
 
-See [`agent/README.md`](agent/README.md). Short version:
+See [`agent/README.md`](agent/README.md) and [`agent/SKILL.md`](agent/SKILL.md). Short version:
 
 ```bash
 node authdiff-agent.mjs --config lab.config.json --plan          # list the calls, send nothing
 node authdiff-agent.mjs --config lab.config.json --out run.json  # run against the lab, save the batch
 node authdiff-agent.mjs --config lab.config.json --send          # run, sign, send to Workers
 ```
+
+### MCP Server (`POST /m/authdiff/mcp`)
+
+Stateless Streamable HTTP MCP server for AI coding/pentest agents (`GET`/`DELETE` → `405`, browser `Origin` → `403`, authenticated with the admin's derived Bearer key from `/agentkey`, rate-limited at 60 req/min). Read-only tools:
+
+- `authdiff_check_scope(url)` — fail-closed check against `ad_scope` before touching any URL (writes an audit row, performs zero network calls).
+- `authdiff_list_runs(limit?)` — lists the authenticated admin's recent runs (metadata and counts only).
+- `authdiff_get_findings(run_id, severity?)` — returns BOLA/BFLA/field-leak/verb-bypass findings with OWASP API IDs and numeric/hash evidence only.
+
+```json
+{
+  "mcpServers": {
+    "authdiff": {
+      "type": "http",
+      "url": "https://<your-worker>.workers.dev/m/authdiff/mcp",
+      "headers": { "Authorization": "Bearer ${AUTHDIFF_AGENT_KEY}" }
+    }
+  }
+}
+```
+
+### Zero Trust Admin Page (`GET /m/authdiff/admin`)
+
+Read-only HTML overview (scope allow-list, aggregate verdict counts, latest 20 runs and audit/refusal rows), protected by Cloudflare Access (`Cf-Access-Jwt-Assertion` verified via `verifyAccess` against `ACCESS_TEAM_DOMAIN` and `ACCESS_ADMIN_AUD`, plus optional `ACCESS_ADMIN_EMAILS`). Closed (`404`) until configured; served with `no-store` and `default-src 'none'` CSP.
 
 ## Data stored & `/forget`
 
@@ -155,9 +182,17 @@ npx wrangler deploy                          # then POST /admin/tg/setup with AD
 
 # Telegram Serverless (a SECOND bot from BotFather)
 cd bots/authdiff/tgcloud
-npx tgcloud deploy
+npx tgcloud login
+npx tgcloud push
+npx tgcloud migrate
 npx tgcloud run tasks/setup '{ adminIds: [YOUR_TELEGRAM_ID], appUrl: "https://app<app_id>.tgcloud.ai/" }'
 npx tgcloud status
+```
+
+Offline verification for `tgcloud` (against `workers-engine-tgcloud/testing` fakes):
+
+```bash
+node --test bots/authdiff/tgcloud/tests/*.test.mjs
 ```
 
 ## Limits
@@ -173,10 +208,12 @@ npx tgcloud status
   reference `rce-watch`). Every public route authenticates: webhook secret token, signed Mini App init data,
   HMAC-signed ingest.
 - The Workers Mini App upload is capped at 16 KB by the engine; bigger batches use the signed route.
+- `wrangler.jsonc` keeps `CACHE` (KV) and `TASKS` (Queue) bindings because `@workers-lab/engine` declares them as required `Env` bindings; AuthDiff's own code writes nothing per request to KV.
 - Telegram Serverless access is on the waitlist for me: the tgcloud half is complete with tests and will be
   deployed as soon as access is granted.
 
 ## Proof video
 
-Link: _to be added_ (3–5 min: both bots, empty-scope and out-of-scope refusal, a BOLA on Juice Shop's basket,
-Cloudflare logs, `tgcloud status`).
+Link: _to be added_ (3–5 min: live Workers bot + Mini App, empty-scope and out-of-scope refusal, Juice Shop BOLA/BFLA heatmap + Markdown report export, Cloudflare logs, and `tgcloud status` / offline tests).
+
+- **Telegram Serverless (`tgcloud`) access status:** The `bots/authdiff/tgcloud/` implementation, Mini App, and unit tests are complete and pass `npm run validate` and `node --test bots/authdiff/tgcloud/tests/*.test.mjs` against `workers-engine-tgcloud/testing` fakes. Because the author's Telegram account is on the `@BotFather` Serverless waitlist, the proof video documents `tgcloud status` and offline `tgcloud` test execution alongside the live Cloudflare Workers bot.
