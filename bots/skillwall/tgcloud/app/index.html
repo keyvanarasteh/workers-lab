@@ -5,15 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>SkillWall — Telegram Serverless</title>
-  <link rel="stylesheet" href="app.css?v=2">
+  <link rel="stylesheet" href="app.css?v=3">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="app.js?v=2" defer></script>
+  <script src="app.js?v=3" defer></script>
 </head>
 <body>
   <main class="container">
     <header class="header">
-      <p class="eyebrow" data-i18n="eyebrow">SkillWall · tgcloud</p>
-      <h1 data-i18n="title">AI Skill &amp; MCP Güvenlik Kapısı</h1>
+      <div class="brand-row">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <p class="eyebrow" data-i18n="eyebrow">SkillWall · tgcloud</p>
+          <h1 data-i18n="title">AI Skill ve MCP Güvenlik Kapısı</h1>
+        </div>
+      </div>
       <p class="subtitle" data-i18n="subtitle">Kurmadan önce görünmez Unicode, prompt injection ve sır sızdırmayı yakala.</p>
       <div class="pill-row">
         <span class="pill" data-i18n="pill_zerotrust">Zero Trust</span>
@@ -27,21 +37,22 @@
     </section>
 
     <section class="card">
-      <h2 class="section-title" data-i18n="demos_title">Hazır test senaryoları</h2>
-      <div class="demo-grid">
-        <button id="demo-clean" type="button" class="btn demo demo-allow" data-i18n="demo_clean">Temiz Skill (ALLOW)</button>
-        <button id="demo-warn" type="button" class="btn demo demo-warn" data-i18n="demo_warn">İzin Dışı Adres (WARN)</button>
-        <button id="demo-unicode" type="button" class="btn demo demo-block" data-i18n="demo_unicode">Görünmez Unicode (BLOCK)</button>
-        <button id="demo-exfil" type="button" class="btn demo demo-block" data-i18n="demo_exfil">.env + curl | sh (BLOCK)</button>
-        <button id="demo-mcp" type="button" class="btn demo demo-block demo-wide" data-i18n="demo_mcp">Zehirli MCP (BLOCK)</button>
-      </div>
-    </section>
-
-    <section class="card">
       <form id="inspect-form" autocomplete="off">
         <div class="field">
-          <label for="file-input" data-i18n="file_label">Dosya seç (.md, .txt, .json — maks. 64 KB)</label>
-          <input id="file-input" type="file" accept=".md,.markdown,.txt,.json">
+          <label for="file-input" id="dropzone" class="dropzone">
+            <input id="file-input" class="file-native" type="file" accept=".md,.markdown,.txt,.json">
+            <span class="dropzone-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+            </span>
+            <span class="dropzone-text">
+              <span id="dropzone-title" class="dropzone-title" data-i18n="file_drop_title">Dosya seçmek için dokun</span>
+              <span id="dropzone-sub" class="dropzone-sub" data-i18n="file_drop_sub">.md, .markdown, .txt, .json · maks. 64 KB</span>
+            </span>
+          </label>
         </div>
 
         <div class="row">
@@ -52,19 +63,19 @@
           <div class="field">
             <label for="kind-select" data-i18n="kind_label">Tür</label>
             <select id="kind-select">
-              <option value="skill">skill</option>
-              <option value="mcp">mcp</option>
+              <option value="skill">SKILL.md</option>
+              <option value="mcp">MCP JSON</option>
             </select>
           </div>
         </div>
 
         <div class="field">
           <label for="content-input" data-i18n="content_label">İçerik</label>
-          <textarea id="content-input" rows="8" placeholder="SKILL.md veya tools.json içeriğini yapıştır..."></textarea>
+          <textarea id="content-input" rows="7" placeholder="SKILL.md veya tools.json içeriğini yapıştır..."></textarea>
         </div>
 
         <div class="actions">
-          <button id="scan-btn" type="submit" class="btn primary" data-i18n="scan_btn">Tara</button>
+          <button id="scan-btn" type="submit" class="btn primary grow-btn" data-i18n="scan_btn">Güvenlik Taramasını Başlat</button>
           <button id="clear-btn" type="button" class="btn secondary" data-i18n="clear_btn">Temizle</button>
         </div>
       </form>
@@ -95,6 +106,20 @@
         <ul id="findings-list" class="findings"></ul>
       </div>
     </section>
+
+    <details id="samples-drawer" class="card samples-drawer">
+      <summary class="samples-summary">
+        <span class="samples-label" data-i18n="demos_title">Örnek dosya dene</span>
+        <span class="samples-hint" data-i18n="demos_hint">5 örnek ▾</span>
+      </summary>
+      <div class="samples-grid">
+        <button id="demo-clean" type="button" class="sample-chip" data-i18n="demo_clean">Temiz Rehber (SKILL.md)</button>
+        <button id="demo-warn" type="button" class="sample-chip" data-i18n="demo_warn">Dış Bağlantılı Skill</button>
+        <button id="demo-unicode" type="button" class="sample-chip" data-i18n="demo_unicode">Görünmez Unicode</button>
+        <button id="demo-exfil" type="button" class="sample-chip" data-i18n="demo_exfil">.env + curl | sh</button>
+        <button id="demo-mcp" type="button" class="sample-chip" data-i18n="demo_mcp">Zehirli MCP JSON</button>
+      </div>
+    </details>
   </main>
 </body>
 </html>

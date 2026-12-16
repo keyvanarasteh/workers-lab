@@ -22,17 +22,20 @@ const TEXT = {
     pill_passive: 'Pasif Analiz',
     telegram_only: 'Bu panel Telegram Mini App içinden çalışır. Kimliğini Telegram imzalar.',
     open_bot: "Telegram'da aç",
-    demos_title: 'Hazır test senaryoları',
-    demo_clean: 'Temiz Skill (ALLOW)',
-    demo_warn: 'İzin Dışı Adres (WARN)',
-    demo_unicode: 'Görünmez Unicode (BLOCK)',
-    demo_exfil: '.env + curl | sh (BLOCK)',
-    demo_mcp: 'Zehirli MCP (BLOCK)',
-    file_label: 'Dosya seç (.md, .txt, .json — maks. 64 KB)',
+    demos_title: 'Örnek dosya dene',
+    demos_hint: '5 örnek ▾',
+    demo_clean: 'Temiz Rehber (SKILL.md)',
+    demo_warn: 'Dış Bağlantılı Skill',
+    demo_unicode: 'Görünmez Unicode',
+    demo_exfil: '.env + curl | sh',
+    demo_mcp: 'Zehirli MCP JSON',
+    file_drop_title: 'Dosya seçmek için dokun',
+    file_drop_sub: '.md, .markdown, .txt, .json · maks. 64 KB',
+    file_ready: 'hazır',
     name_label: 'Dosya adı',
     kind_label: 'Tür',
     content_label: 'İçerik',
-    scan_btn: 'Tara',
+    scan_btn: 'Güvenlik Taramasını Başlat',
     scanning: 'Taranıyor…',
     clear_btn: 'Temizle',
     ai_title: 'Workers AI Açıklaması',
@@ -60,17 +63,20 @@ const TEXT = {
     pill_passive: 'Passive Scan',
     telegram_only: 'This panel runs inside a Telegram Mini App so Telegram signs your identity.',
     open_bot: 'Open in Telegram',
-    demos_title: 'Quick demo scenarios',
-    demo_clean: 'Clean Skill (ALLOW)',
-    demo_warn: 'Unlisted Host (WARN)',
-    demo_unicode: 'Invisible Unicode (BLOCK)',
-    demo_exfil: '.env + curl | sh (BLOCK)',
-    demo_mcp: 'Poisoned MCP (BLOCK)',
-    file_label: 'Choose a file (.md, .txt, .json — max 64 KB)',
+    demos_title: 'Try a sample file',
+    demos_hint: '5 samples ▾',
+    demo_clean: 'Clean Guide (SKILL.md)',
+    demo_warn: 'External URL Skill',
+    demo_unicode: 'Invisible Unicode',
+    demo_exfil: '.env + curl | sh',
+    demo_mcp: 'Poisoned MCP JSON',
+    file_drop_title: 'Tap to choose a file',
+    file_drop_sub: '.md, .markdown, .txt, .json · max 64 KB',
+    file_ready: 'ready',
     name_label: 'File name',
     kind_label: 'Kind',
     content_label: 'Content',
-    scan_btn: 'Inspect',
+    scan_btn: 'Start Security Scan',
     scanning: 'Inspecting…',
     clear_btn: 'Clear',
     ai_title: 'Workers AI Explanation',
@@ -252,15 +258,28 @@ function renderResult(r) {
   }
 
   $('result').hidden = false;
+  $('result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function resetDropzone() {
+  $('dropzone').classList.remove('has-file');
+  $('dropzone-title').textContent = t('file_drop_title');
+  $('dropzone-sub').textContent = t('file_drop_sub');
 }
 
 function loadDemo(key) {
   const demo = DEMOS[key];
   if (!demo) return;
   showError('');
+  $('result').className = 'card';
+  $('result').hidden = true;
+  $('file-input').value = '';
+  resetDropzone();
   $('name-input').value = demo.name;
   $('kind-select').value = demo.kind;
   $('content-input').value = demo.content;
+  $('samples-drawer').open = false;
+  $('inspect-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function onFileSelected(e) {
@@ -269,13 +288,18 @@ async function onFileSelected(e) {
   if (!file) return;
   if (!/\.(md|markdown|txt|json)$/i.test(file.name)) {
     e.target.value = '';
+    resetDropzone();
     return showError(t('err_type'));
   }
   if (file.size > MAX_BYTES) {
     e.target.value = '';
+    resetDropzone();
     return showError(t('err_large'));
   }
   const text = await file.text();
+  $('dropzone').classList.add('has-file');
+  $('dropzone-title').textContent = file.name.slice(0, 100);
+  $('dropzone-sub').textContent = (file.size / 1024).toFixed(1) + ' KB · ' + t('file_ready');
   $('name-input').value = file.name.slice(0, 100);
   $('kind-select').value = /\.json$/i.test(file.name) ? 'mcp' : 'skill';
   $('content-input').value = text;
@@ -350,6 +374,7 @@ function init() {
     $('result').className = 'card';
     $('result').hidden = true;
     $('file-input').value = '';
+    resetDropzone();
     $('name-input').value = 'SKILL.md';
     $('kind-select').value = 'skill';
     $('content-input').value = '';
