@@ -1,0 +1,10 @@
+{
+  "id": "WPT-20",
+  "name": "Mahmut Çirka",
+  "github": "mahmutcirka",
+  "course": "MYO062",
+  "slug": "surface-lens",
+  "note": "Surface Lens — scope-gated passive web surface, CSP/CORS/cookie & os-lab HTTP snapshot auditor. Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/100",
+  "status": "reserved",
+  "date": "2026-12-15"
+}
