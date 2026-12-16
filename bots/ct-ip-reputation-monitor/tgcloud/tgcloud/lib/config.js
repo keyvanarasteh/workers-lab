@@ -46,7 +46,7 @@ export async function syncDomain(chatId, rootDomain) {
   }
 
   if (added.length) {
-    await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(i, i + 10) });
+    for (let i = 0; i < added.length; i += 10) await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(i, i + 10) });
   }
   return { total: entries.length, added };
 }
@@ -120,8 +120,12 @@ export const commands = {
       const check = validatePublicIp(raw);
       if (check.error) throw new UserError(check.error);
 
-      const quotaKey = `ct:q:${userId}:${utcDayKey()}`;
-      const used = await cache.incr(quotaKey, 1, { ttl: 86_400 });
+      const quotaKey = `${userId}:${utcDayKey()}`;
+      const previousQuota = await db.select().from(ctIpQuotas).where(eq(ctIpQuotas.id, quotaKey)).get();
+      const used = Number(previousQuota?.count || 0) + 1;
+      if (used > DAILY_IP_QUOTA) throw new UserError(`Daily IP lookup quota exceeded (${DAILY_IP_QUOTA}/day).`);
+      await db.insert(ctIpQuotas).values({ id: quotaKey, userId, dayKey: utcDayKey(), count: used })
+        .onConflictDoUpdate({ target: ctIpQuotas.id, set: { count: used } }).run();
       if (used > DAILY_IP_QUOTA) {
         throw new UserError(`Daily IP lookup quota exceeded (${DAILY_IP_QUOTA}/day).`);
       }
@@ -133,7 +137,12 @@ export const commands = {
         const res = await tgFetch(`https://rdap.org/ip/${encodeURIComponent(check.ip)}`, {
           headers: { Accept: 'application/rdap+json, application/json' },
         });
-        const data = res.ok ? await res.json() : null;
+        if (!res.ok) {
+          await db.insert(ctIpQuotas).values({ id: quotaKey, userId, dayKey: utcDayKey(), count: used - 1 })
+            .onConflictDoUpdate({ target: ctIpQuotas.id, set: { count: used - 1 } }).run();
+          throw new Error(`RDAP request failed: HTTP ${res.status}`);
+        }
+        const data = await res.json();
         report = parseRdapResponse(check.ip, check.version, data);
         try { if (!(await cache.get(cacheKey))) await cache.set(cacheKey, report, { ttl: 21_600 }); } catch { /* cache is optional */ }
       }
@@ -184,6 +193,14 @@ export const bot = createBot({
         .onConflictDoUpdate({ target: ctSubdomains.id, set: { status: 'acked' } })
         .run();
       await reply(`Marked <code>${escapeHtml(row.subdomain)}</code> as <b>acked</b>.`);
+    },
+    'ct:flag:': async ({ userId, chatId, rest, reply }) => {
+      await requireAdmin(userId);
+      const row = await db.select().from(ctSubdomains).where(eq(ctSubdomains.id, rest)).get();
+      if (!row || row.chatId !== chatId) return reply('Subdomain entry not found.');
+      await db.insert(ctSubdomains).values({ ...row, status: 'flagged' })
+        .onConflictDoUpdate({ target: ctSubdomains.id, set: { status: 'flagged' } }).run();
+      await reply(`Flagged <code>${escapeHtml(row.subdomain)}</code> for review.`);
     },
   },
 });
