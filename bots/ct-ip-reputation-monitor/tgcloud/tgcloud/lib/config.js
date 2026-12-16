@@ -1,6 +1,6 @@
 import { cache, db, fetch as tgFetch, tasks } from 'sdk';
 import { desc, eq } from 'sdk/db';
-import { ctDomains, ctIpLookups, ctSubdomains } from '../schema.js';
+import { ctDomains, ctIpLookups, ctIpQuotas, ctSubdomains } from '../schema.js';
 import { requireAdmin } from './engine/admin.js';
 import { createBot } from './engine/bot.js';
 import { escapeHtml } from './engine/format.js';
@@ -15,6 +15,7 @@ export async function wipeUser(chatId) {
   await db.delete(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).run();
   await db.delete(ctDomains).where(eq(ctDomains.chatId, chatId)).run();
   await db.delete(ctIpLookups).where(eq(ctIpLookups.userId, chatId)).run();
+  await db.delete(ctIpQuotas).where(eq(ctIpQuotas.userId, chatId)).run();
 }
 
 export async function syncDomain(chatId, rootDomain) {
@@ -25,7 +26,7 @@ export async function syncDomain(chatId, rootDomain) {
   const payload = await res.json();
   const entries = parseCrtShEntries(payload, rootDomain, 40);
   const existing = await db.select().from(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).all();
-  const seen = new Set(existing.map((e) => e.subdomain));
+  const seen = new Set(existing.filter((e) => e.rootDomain === rootDomain).map((e) => e.subdomain));
   const added = [];
   const now = nowSec();
 
@@ -45,7 +46,7 @@ export async function syncDomain(chatId, rootDomain) {
   }
 
   if (added.length) {
-    await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(0, 15) });
+    await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(i, i + 10) });
   }
   return { total: entries.length, added };
 }
@@ -106,7 +107,7 @@ export const commands = {
       if (!list.length) return reply('No subdomains discovered yet.');
       const lines = list.map((s) => `• <code>${escapeHtml(s.subdomain)}</code> [${escapeHtml(s.status)}]`);
       const kb = list.slice(0, 4).map((s) => [
-        { text: `Ack ${s.subdomain.slice(0, 14)}`, data: `ct:ack:${s.id.slice(0, 50)}` },
+        { text: `Ack ${s.subdomain.slice(0, 14)}`, data: `ct:ack:${s.id}` },\n        { text: `Flag ${s.subdomain.slice(0, 14)}`, data: `ct:flag:${s.id}` },
       ]);
       await reply(`<b>Discovered Subdomains (CT)</b>\n\n${lines.join('\n')}`, { reply_markup: inlineKeyboard(kb) });
     },
@@ -161,7 +162,7 @@ export const commands = {
     description: 'Check daily IP lookup quota',
     run: async ({ userId, reply }) => {
       const quotaKey = `ct:q:${userId}:${utcDayKey()}`;
-      const used = Number((await cache.get(quotaKey)) || 0);
+      const quota = await db.select().from(ctIpQuotas).where(eq(ctIpQuotas.id, quotaKey)).get();\n      const used = Number(quota?.count || 0);
       return reply(`Daily IP lookup quota: <b>${used}/${DAILY_IP_QUOTA}</b> (remaining: ${Math.max(0, DAILY_IP_QUOTA - used)}).`);
     },
   },

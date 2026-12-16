@@ -17,7 +17,7 @@ export const ctSubdomains = table('ct_subdomains', {
   firstSeenAt: integer('first_seen_at').notNull(),
 });
 
-export const ctIpLookups = table('ct_ip_lookups', {
+export const ctIpQuotas = table('ct_ip_quotas', {\n  id: text('id').primaryKey(),\n  userId: integer('user_id').notNull(),\n  dayKey: text('day_key').notNull(),\n  count: integer('count').notNull(),\n});\n\nexport const ctIpLookups = table('ct_ip_lookups', {
   id: text('id').primaryKey(),
   userId: integer('user_id').notNull(),
   ip: text('ip').notNull(),

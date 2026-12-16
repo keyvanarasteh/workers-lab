@@ -15,7 +15,7 @@ const msg = (text, id = 42) => ({ text, from: { id }, chat: { id, type: 'private
 
 test('validatePublicIp allows public IPv4/IPv6 and rejects private/loopback ranges', () => {
   assert.equal(validatePublicIp('1.1.1.1').version, 4);
-  assert.equal(validatePublicIp('2606:4700:4700::1111').version, 6);
+  assert.equal(validatePublicIp('2606:4700:4700::1111').version, 6);\n  assert.ok(validatePublicIp('1:2').error);\n  assert.ok(validatePublicIp('2001:db8::1').error);\n  assert.ok(validatePublicIp('224.0.0.1').error);\n  assert.ok(validatePublicIp('192.0.2.1').error);
   for (const bad of ['127.0.0.1', '10.0.0.1', '192.168.0.1', '169.254.169.254', '::1', 'fe80::1', 'fc00::1']) {
     assert.ok(validatePublicIp(bad).error, `should reject ${bad}`);
   }
