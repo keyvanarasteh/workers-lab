@@ -1,0 +1,22 @@
+// The project config has only two blocks: "static" and "schedules".
+{
+  "$schema": "../../../node_modules/@tgcloud/cli/schema/tgcloud.json",
+  // The Mini App, served at https://app<app_id>.tgcloud.ai/
+  "static": {
+    "source": "app",
+    "headers": [
+      {
+        "path": "/*",
+        "set": {
+          "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; base-uri 'none'; form-action 'none'",
+          "Referrer-Policy": "no-referrer"
+        }
+      }
+    ]
+  },
+  // Always UTC: the sweep dispatches by time; per-user zones are converted in code (lib/tz.js).
+  // /remind itself queues a precise delayed task (up to 24 h ahead) — the sweep is the backstop.
+  "schedules": {
+    "lab-sweep": { "task": "sweep", "cron": "*/5 * * * *" }
+  }
+}

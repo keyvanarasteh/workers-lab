@@ -1,0 +1,24 @@
+{
+  "id": "WRK-14",
+  "slug": "lab-session-manager",
+  "name": "Lab Session Manager",
+  "course": "BGT207",
+  "author": {
+    "name": "Hamza Arda Karabacak",
+    "github": "frudotz"
+  },
+  "summary": "Opt-in lab check-ins and a firewall-basics quiz in chat and a Mini App, with per-user timezone-aware reminders and automatic session summaries on Cloudflare Workers and Telegram Serverless.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": ["checkin", "quiz", "remind", "reminders", "sessions", "session", "summary", "tz", "app"],
+  "dataStored": [
+    "workers lab_sessions (code, title, window, session_id, legacy summary_sent_at) — shared content",
+    "workers lab_checkins (user_id, session_code, checked_in_at) and lab_quiz_answers (user_id, question_id, choice, answered_at) — user rows cleared by /forget",
+    "workers lab_reminders (user_id, chat_id, text, due_at, queued_at, sent_at, retry_at) — user rows cleared by /forget",
+    "workers lab_summary_deliveries (session_id, configured admin recipient_id, retry_at) — expires with the session",
+    "tgcloud lab_sessions and lab_summaries (session instance, configured admin recipient and retry state) — retained for session delivery",
+    "tgcloud lab_checkins, lab_quiz_answers, lab_reminders, lab_settings (tz offset) — user rows cleared by /forget",
+    "tgcloud cache rate-limit counters (chat, callback and Mini App), and KV admin ids and Mini App URL",
+    "workers engine tables (users, profiles, events, sessions, counters, locks, web_sessions, web_identities, link_codes, seen_updates), including the /tz offset and user counters cleared by /forget"
+  ]
+}
