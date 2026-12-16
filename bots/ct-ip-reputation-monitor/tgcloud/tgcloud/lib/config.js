@@ -154,9 +154,16 @@ export const commands = {
       let report = await cache.get(cacheKey);
       let cached = Boolean(report);
       if (!report) {
-        const res = await tgFetch(`https://rdap.org/ip/${encodeURIComponent(check.ip)}`, {
-          headers: { Accept: 'application/rdap+json, application/json' },
-        });
+        let res;
+        try {
+          res = await tgFetch(`https://rdap.org/ip/${encodeURIComponent(check.ip)}`, {
+            headers: { Accept: 'application/rdap+json, application/json' },
+          });
+        } catch (error) {
+          await db.insert(ctIpQuotas).values({ id: quotaKey, userId, dayKey: utcDayKey(), count: used - 1 })
+            .onConflictDoUpdate({ target: ctIpQuotas.id, set: { count: used - 1 } }).run();
+          throw error;
+        }
         if (!res.ok) {
           await db.insert(ctIpQuotas).values({ id: quotaKey, userId, dayKey: utcDayKey(), count: used - 1 })
             .onConflictDoUpdate({ target: ctIpQuotas.id, set: { count: used - 1 } }).run();

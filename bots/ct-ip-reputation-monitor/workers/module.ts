@@ -113,13 +113,14 @@ const summaryEndpoint = defineEndpoint('summary', async (_input: Record<string, 
   if (!list(c.env.ADMIN_CHAT_IDS).includes(String(c.user.id))) {
     throw new UserError('Admins only.');
   }
+  const chatId = (c as EndpointContext & { chatId?: number }).chatId ?? c.user.id;
   const { results: domains } = await c.env.DB
     .prepare('SELECT root_domain, created_at FROM ct_domains WHERE chat_id = ? ORDER BY created_at DESC LIMIT 20')
-    .bind(c.user.id)
+    .bind(chatId)
     .all();
   const { results: subdomains } = await c.env.DB
     .prepare('SELECT id, root_domain, subdomain, status, first_seen_at FROM ct_subdomains WHERE chat_id = ? ORDER BY first_seen_at DESC LIMIT 25')
-    .bind(c.user.id)
+    .bind(chatId)
     .all();
   const { results: lookups } = await c.env.DB
     .prepare('SELECT ip, version, verdict, org, country, created_at FROM ct_ip_lookups WHERE user_id = ? ORDER BY created_at DESC LIMIT 15')

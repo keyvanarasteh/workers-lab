@@ -20,11 +20,11 @@ flowchart LR
   WBot -->|"Public IPv4/IPv6 only"| RDAP["rdap.org Public RDAP"]
   WBot -->|"Domains, Subdomains, Quotas, Lookups"| D1["Cloudflare D1"]
   WBot -->|"6h IP report cache"| KV["Cloudflare KV"]
-  WBot -->|"New subdomain alerts (max_retries: 0)"| Q["Cloudflare Queues"]
+  WBot -->|"New subdomain alerts (max_retries: 5)"| Q["Cloudflare Queues"]
   Q --> Admin
 
   Admin -->|"Commands / Mini App"| TG["Telegram Serverless (tgcloud)"]
-  TG -->|"SQLite schema.js + cache.incr quota"| TDB["tgcloud DB & Cache"]
+  TG -->|"SQLite schema.js + durable quota counter"| TDB["tgcloud DB & Cache"]
   TG -->|"pollCt + notifySubdomains + cleanup"| TQ["tgcloud Tasks & Cron"]
   TG -->|"summary endpoint"| MA["Telegram Mini App"]
 ```
