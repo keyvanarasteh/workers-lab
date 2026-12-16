@@ -1,0 +1,10 @@
+{
+  "id": "WRK-30",
+  "name": "Erbay Aydoğan",
+  "github": "Erbay-Aydogan-BGT",
+  "course": "BGT207",
+  "slug": "nft-shield-sync",
+  "note": "Özgün fikir: Yerel nftables/IDS olay loglarını webhook ile alıp KV dinamik blok listesi, D1 denetim kaydı ve Telegram onayıyla yöneten sunucusuz güvenlik duvarı otomasyonu.",
+  "status": "reserved",
+  "date": "2026-12-14"
+}
