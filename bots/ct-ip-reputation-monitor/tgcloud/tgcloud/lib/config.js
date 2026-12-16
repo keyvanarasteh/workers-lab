@@ -34,7 +34,7 @@ export async function syncDomain(chatId, rootDomain) {
     seen.add(item.subdomain);
     added.push(item.subdomain);
     await db.insert(ctSubdomains).values({
-      id: `${chatId}:${item.subdomain}`.slice(0, 120),
+      id: makeId(32),
       chatId,
       rootDomain,
       subdomain: item.subdomain,
@@ -81,7 +81,7 @@ export const commands = {
         return reply(`Removed root domain: <code>${escapeHtml(domain)}</code>`);
       }
 
-      throw new UserError('Usage: /domain add &lt;root-domain&gt; | /domain del &lt;root-domain&gt; | /domain list');
+      throw new UserError('Usage: /domain add <root-domain> | /domain del <root-domain> | /domain list');
     },
   },
   scan: {
@@ -115,7 +115,7 @@ export const commands = {
     description: 'Quota-enforced public IPv4/IPv6 reputation lookup',
     run: async ({ userId, args, reply }) => {
       const raw = args.trim();
-      if (!raw) throw new UserError('Usage: /ip &lt;public-ipv4-or-ipv6&gt;');
+      if (!raw) throw new UserError('Usage: /ip <public-ipv4-or-ipv6>');
       const check = validatePublicIp(raw);
       if (check.error) throw new UserError(check.error);
 
@@ -134,7 +134,7 @@ export const commands = {
         });
         const data = res.ok ? await res.json() : null;
         report = parseRdapResponse(check.ip, check.version, data);
-        await cache.set(cacheKey, report, { ttl: 21_600 });
+        try { if (!(await cache.get(cacheKey))) await cache.set(cacheKey, report, { ttl: 21_600 }); } catch { /* cache is optional */ }
       }
 
       await db.insert(ctIpLookups).values({

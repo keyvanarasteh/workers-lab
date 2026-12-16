@@ -70,10 +70,12 @@ npm run check
 
 # Configure D1, KV, Queue IDs in bots/ct-ip-reputation-monitor/workers/wrangler.jsonc
 npx wrangler d1 migrations apply <D1_NAME> --remote -c bots/ct-ip-reputation-monitor/workers/wrangler.jsonc
-npx wrangler secret put BOT_TOKEN -c bots/ct-ip-reputation-monitor/workers/wrangler.jsonc
-npx wrangler secret put WEBHOOK_SECRET -c bots/ct-ip-reputation-monitor/workers/wrangler.jsonc
+npx wrangler secret put TELEGRAM_BOT_TOKEN -c bots/ct-ip-reputation-monitor/workers/wrangler.jsonc
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET -c bots/ct-ip-reputation-monitor/workers/wrangler.jsonc
 npx wrangler secret put ADMIN_TOKEN -c bots/ct-ip-reputation-monitor/workers/wrangler.jsonc
 npx wrangler deploy -c bots/ct-ip-reputation-monitor/workers/wrangler.jsonc
+# Set PUBLIC_URL and ADMIN_CHAT_IDS in wrangler.jsonc, then register Telegram's webhook:
+curl -X POST "$PUBLIC_URL/admin/tg/setup" -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
 ### Telegram Serverless (`tgcloud`)

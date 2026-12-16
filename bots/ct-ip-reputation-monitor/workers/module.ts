@@ -38,20 +38,10 @@ async function readCachedIp(cache: KVNamespace, ip: string): Promise<IpReputatio
 }
 
 export async function consumeDailyIpQuota(db: D1Database, userId: number, day = utcDayKey()): Promise<{ used: number; remaining: number }> {
-  const row = await db
-    .prepare('SELECT count FROM ct_ip_quotas WHERE user_id = ? AND day_key = ?')
-    .bind(userId, day)
-    .first<{ count: number }>();
-  const current = Number(row?.count ?? 0);
-  if (current >= DAILY_IP_QUOTA) {
-    throw new UserError(`Daily IP lookup quota exceeded (${DAILY_IP_QUOTA}/day). Resets at 00:00 UTC.`);
-  }
-  const next = current + 1;
-  await db
-    .prepare('INSERT INTO ct_ip_quotas (user_id, day_key, count) VALUES (?, ?, ?) ON CONFLICT(user_id, day_key) DO UPDATE SET count = excluded.count')
-    .bind(userId, day, next)
-    .run();
-  return { used: next, remaining: Math.max(0, DAILY_IP_QUOTA - next) };
+  const row = await db.prepare('INSERT INTO ct_ip_quotas (user_id, day_key, count) VALUES (?, ?, 1) ON CONFLICT(user_id, day_key) DO UPDATE SET count = count + 1 WHERE count < ? RETURNING count').bind(userId, day, DAILY_IP_QUOTA).first<{ count: number }>();
+  if (!row) throw new UserError(`Daily IP lookup quota exceeded (${DAILY_IP_QUOTA}/day). Resets at 00:00 UTC.`);
+  const used = Number(row.count);
+  return { used, remaining: Math.max(0, DAILY_IP_QUOTA - used) };
 }
 
 export async function syncDomainCt(

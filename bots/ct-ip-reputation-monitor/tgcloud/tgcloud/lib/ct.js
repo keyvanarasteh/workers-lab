@@ -4,6 +4,16 @@ const ROOT_DOMAIN_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)
 const SUBDOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const IPV6_RE = /^[0-9a-f:]{2,39}$/;
+function parseIpv6(ip) {
+  if (!IPV6_RE.test(ip) || ip.includes('%') || ip.includes('.')) return null;
+  if ((ip.match(/::/g) || []).length > 1) return null;
+  const compressed = ip.includes('::'), halves = ip.split('::');
+  const left = halves[0] ? halves[0].split(':') : [], right = compressed && halves[1] ? halves[1].split(':') : [];
+  if (left.concat(right).some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return null;
+  const missing = 8 - left.length - right.length;
+  if (compressed ? missing < 1 : missing !== 0) return null;
+  return [...left.map((x) => parseInt(x, 16)), ...Array(missing).fill(0), ...right.map((x) => parseInt(x, 16))];
+}
 
 export function normalizeRootDomain(raw) {
   const cleaned = String(raw || '')
@@ -47,8 +57,10 @@ export function validatePublicIp(raw) {
     if (isPrivateIpv4(octs[0], octs[1])) return { error: 'Refused (fail-closed): private or reserved IPv4 address.' };
     return { ip, version: 4 };
   }
-  if (ip.includes(':') && IPV6_RE.test(ip) && !ip.includes(':::')) {
-    if (isPrivateIpv6(ip)) return { error: 'Refused (fail-closed): private, loopback, or reserved IPv6 address.' };
+  if (ip.includes(':')) {
+    const groups = parseIpv6(ip);
+    if (!groups) return { error: 'Invalid IPv6 address.' };
+    if (isPrivateIpv6(groups)) return { error: 'Refused (fail-closed): private, loopback, or reserved IPv6 address.' };
     return { ip, version: 6 };
   }
   return { error: 'Invalid IPv4 or IPv6 address.' };
@@ -84,7 +96,7 @@ export function parseRdapResponse(ip, version, data) {
   const country = String(data.country || '-').slice(0, 8);
   const handle = String(data.handle || '-').slice(0, 48);
   const suspicious = /tor|bulletproof|proxy|vpn|scanner/i.test(org);
-  const verdict = suspicious ? 'caution' : org !== 'Unknown' ? 'clean' : 'unknown';
+  const verdict = suspicious ? 'caution' : 'unknown';
   return { ip, version, verdict, org, country, handle };
 }
 

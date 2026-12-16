@@ -40,7 +40,8 @@ export function validatePublicIp(raw: string): { ip: string; version: 4 | 6 } {
   if (!parsed) {
     throw new UserError('Invalid IPv4 or IPv6 address.');
   }
-  if (inAnyCidr(trimmed, PRIVATE_CIDRS)) {
+  const nonPublicCidrs = [...PRIVATE_CIDRS, '0.0.0.0/8', '100.64.0.0/10', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4', '::/128', '::ffff:0:0/96', '64:ff9b:1::/48', '100::/64', '2001:db8::/32', '2002::/16', '3fff::/20', 'ff00::/8'];
+  if (inAnyCidr(trimmed, nonPublicCidrs)) {
     throw new UserError('Refused (fail-closed): private, loopback, or reserved IP addresses cannot be queried.');
   }
   return { ip: trimmed, version: parsed.v };
@@ -96,7 +97,7 @@ export function parseRdapResponse(ip: string, version: 4 | 6, data: unknown): Ip
 
   const statuses = Array.isArray(obj['status']) ? obj['status'].map((s) => String(s).toLowerCase()) : [];
   const suspiciousHint = /tor|bulletproof|proxy|vpn|scanner/i.test(name) || statuses.includes('inactive');
-  const verdict: IpReputationReport['verdict'] = suspiciousHint ? 'caution' : name !== 'Unknown' ? 'clean' : 'unknown';
+  const verdict: IpReputationReport['verdict'] = suspiciousHint ? 'caution' : 'unknown';
 
   return { ip, version, verdict, org: name, country, cidr, handle, source: 'rdap.org' };
 }
