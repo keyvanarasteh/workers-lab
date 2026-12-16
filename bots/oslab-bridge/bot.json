@@ -1,0 +1,19 @@
+{
+  "id": "WPT-07",
+  "slug": "oslab-bridge",
+  "name": "os-lab Telemetry Bridge",
+  "course": "MYO062",
+  "author": {
+    "name": "Batuhan Seydi Çelik",
+    "github": "Bthn-celik"
+  },
+  "summary": "Fail-closed HMAC-SHA256 telemetry bridge receiving passive MobSF static-scan summaries and VM job lifecycle events from local os-lab VMs for Telegram triage.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["endpoints", "d1", "kv", "queues", "callbacks", "miniapp"],
+  "commands": ["runs", "run", "scope", "high_risk"],
+  "dataStored": [
+    "oslab_runs table (run_id, vm_id, platform, event_type, status, sanitized MobSF scores/counts, triage_status) — 14d retention, cleared by /forget",
+    "oslab_audit_log table (actor, action, target, outcome, created_at) — 14d retention, cleared by /forget",
+    "CACHE KV keys oslab:nonce:<nonce> (10m replay TTL) and oslab:latest (1h summary cache, cleared by /forget)"
+  ]
+}
