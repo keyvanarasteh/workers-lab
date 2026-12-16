@@ -214,6 +214,7 @@ Raw `SKILL.md` and MCP file contents are discarded immediately after scanning an
 ## Proof Video
 
 - Proof video (3–5 min, unlisted): _to be added before final PR submission_.
+- **Telegram Serverless (`tgcloud`) access status:** The `bots/skillwall/tgcloud/` implementation, Mini App, and unit tests are complete and pass `npm run validate` and `node --test bots/skillwall/tgcloud/tests/*.test.mjs` against `workers-engine-tgcloud/testing` fakes. The author's Telegram account is currently on the `@BotFather` **Serverless beta waitlist** (`You're on the waitlist`), so live `tgcloud push` is blocked pending platform activation; the proof video documents the waitlist screen alongside offline `tgcloud` test/validation runs and local Mini App verification (or live `tgcloud status` if access is granted in time).
 
 ---
 
