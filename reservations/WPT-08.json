@@ -1,0 +1,10 @@
+{
+  "id": "WPT-08",
+  "name": "Efe Doğu",
+  "github": "EfeDogu1",
+  "course": "MYO062",
+  "slug": "evidence-vault-sha256-custody",
+  "note": "MYO062 WPT-08: Evidence Vault with SHA-256 Chain of Custody in R2/KV, two-step custody transfers with callbacks, time-limited reviewer links, adminOnly sealing, and immutable D1 access audit log.",
+  "status": "reserved",
+  "date": "2026-12-17"
+}
