@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Egress Gate — Firewall & DNS Exfiltration Console</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>Egress Gate</h1>
+      <p id="status" class="muted">Open this Mini App from the bot in Telegram.</p>
+    </header>
+
+    <section class="kpis" aria-label="Summary metrics">
+      <article class="kpi"><span class="kpi-label">Allowed</span><strong id="kpi-allowed">0</strong></article>
+      <article class="kpi"><span class="kpi-label">Blocked</span><strong id="kpi-blocked" class="danger">0</strong></article>
+      <article class="kpi"><span class="kpi-label">High Entropy</span><strong id="kpi-entropy" class="warn">0</strong></article>
+      <article class="kpi"><span class="kpi-label">Quarantined</span><strong id="kpi-quarantine" class="danger">0</strong></article>
+    </section>
+
+    <section class="card">
+      <h2>Live Egress Check</h2>
+      <div class="check-row">
+        <input id="target-input" type="text" placeholder="https://api.example.com or subdomain..." autocomplete="off">
+        <input id="client-input" type="text" placeholder="client_id (optional)" autocomplete="off">
+        <button id="check-btn" type="button">Evaluate</button>
+      </div>
+      <div id="check-result" class="result hidden"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Recent Egress Decisions</h2>
+        <button id="refresh-btn" type="button" class="secondary">Refresh</button>
+      </div>
+      <ul id="decisions-list" class="list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Quarantined Clients</h2>
+      <ul id="quarantine-list" class="list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Active Policy Rules</h2>
+      <ul id="rules-list" class="list"></ul>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
