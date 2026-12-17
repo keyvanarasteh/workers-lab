@@ -16,8 +16,9 @@ missed, and the evidence ends up as screenshots.
 
 - **Pentest teams and students** testing their own lab applications: one engagement scope, several admins, each
   admin sees only their own runs and findings.
-- **Developers** who want to check after a fix that every role is refused where it should be (re-run the same
-  request list, compare the heatmaps).
+- **Developers** who want to check after a fix that every role is refused where it should be: re-run the same
+  request list and `/compare` tells them what was fixed, what is still open and what is new; `🛠 How to fix?` on a
+  finding gives the remediation.
 
 ## How it works
 
@@ -38,6 +39,13 @@ missed, and the evidence ends up as screenshots.
    verdict (table below).
 6. **Result.** One private message per batch, the Role × Endpoint heatmap in the Mini App, finding cards with lab
    reproduction steps and triage buttons, a daily digest, an audit log of every action and refusal.
+7. **Fix and retest.** `🛠 How to fix?` (or `/fix <id>`) shows reviewed remediation per verdict with its OWASP
+   reference; on Workers, Workers AI adds a finding-specific suggestion. After the fix the agent runs again, and
+   `🔁 Retest vs previous run` (or `/compare`) diffs the two runs cell by cell: ✅ fixed, 🆕 new, ⚠️ still open,
+   ❔ not retested (a cell missing from the retest is never counted as fixed).
+8. **Faster setup (optional).** `--from-har` turns a browser HAR export of a lab session into a draft request list
+   (`{id}` templates, at most two objects per template). Only request lines are used: headers, cookies, query
+   values and bodies in the HAR are never copied. Labels (owner / admin_only / public) stay the tester's decision.
 
 ## Architecture
 
@@ -55,6 +63,8 @@ flowchart LR
   GATE2 -->|ok| DIFF2[diff engine] --> TDB[(tgcloud db)]
   D1 --> TG[Admin private chat + Mini App heatmap]
   TDB --> TG
+  TG -->|/compare: two stored runs| RT[Retest diff: fixed / new / still open]
+  TG -->|How to fix?: verdict, OWASP id, template, roles| WAI[Workers AI fix suggestion]
   AI[AI Agent + agent/SKILL.md] -->|POST /m/authdiff/mcp Bearer| MCP[MCP Server]
   MCP -->|read-only scope & findings| D1
   ADM[Owner Cloudflare Access] -->|GET /m/authdiff/admin Access JWT| D1
@@ -101,12 +111,14 @@ All commands are for `ADMIN_CHAT_IDS` only and work only in a private chat (find
 | `/runs` | Latest runs with red/amber/green counts |
 | `/matrix <run_id>` | Role × endpoint matrix in text, with buttons |
 | `/finding <id>` | One finding card with evidence and lab repro steps |
+| `/compare [<run_id> <run_id>]` | Retest: the latest two runs (or two given ones, ordered by date) cell by cell: fixed, new, still open, not retested |
+| `/fix <id>` | Remediation for one finding with its OWASP reference; on Workers plus a Workers AI suggestion |
 | `/logs` | Audit log: who, action, target, result, time |
 | `/agentkey` | (Workers) the admin's own agent signing key |
 | `/privacy`, `/forget` | From the engine |
 
-Buttons: **Heatmap** (Mini App), **Critical**, **Delete** (with confirmation), and **Confirm / False positive / Public**
-on each finding. Mini App tabs: Runs, Heatmap with a finding drawer, Scope & refusals, Upload.
+Buttons: **Heatmap** (Mini App), **Critical**, **Delete** (with confirmation), **Retest vs previous run**, and
+**Confirm / False positive / Public** and **How to fix?** on each finding. Mini App tabs: Runs, Heatmap with a finding drawer, Scope & refusals, Upload.
 
 ## Local agent, MCP Server & Agent Skill
 
@@ -116,6 +128,7 @@ See [`agent/README.md`](agent/README.md) and [`agent/SKILL.md`](agent/SKILL.md).
 node authdiff-agent.mjs --config lab.config.json --plan          # list the calls, send nothing
 node authdiff-agent.mjs --config lab.config.json --out run.json  # run against the lab, save the batch
 node authdiff-agent.mjs --config lab.config.json --send          # run, sign, send to Workers
+node authdiff-agent.mjs --from-har session.har --config draft.json  # draft a request list from a HAR, send nothing
 ```
 
 ### MCP Server (`POST /m/authdiff/mcp`)
@@ -152,7 +165,8 @@ Read-only HTML overview (scope allow-list, aggregate verdict counts, latest 20 r
 | `ad_audit` | who, action, target, result, time | that admin | `/forget` (own rows), 30 days |
 | `ad_nonces` (Workers) | used ingest nonces | nobody | 10 minutes |
 
-Never stored: response bodies, values, headers, cookies, tokens.
+Never stored: response bodies, values, headers, cookies, tokens. `/compare` and the fix advice read existing rows
+only; Workers AI answers are shown once and not stored.
 
 ## Threat model
 
@@ -164,6 +178,8 @@ Never stored: response bodies, values, headers, cookies, tokens.
 | Using the agent against third parties | scope checked before start and before every call; non-lab hosts refused |
 | Oversized or hostile input | 256 KB cap while reading, strict schema (unknown fields refused), strict UTF-8, 300 records |
 | Findings leaking to a group | commands and buttons work only in the admin's private chat |
+| Prompt injection or data leak through Workers AI | the model gets only the verdict, OWASP id, method, path template and role names (no body, value, hash or token), inside `<input>` marked as data; it never decides a verdict, its answer is HTML-escaped, and on error or timeout (8 s) only the reviewed advice is shown |
+| Secrets copied from a HAR | `--from-har` reads only method, URL path and response type; headers, cookies, query strings and bodies are dropped, and the draft must pass the same fail-closed config check |
 | Quota exhaustion | per-IP and per-admin rate limits, no KV writes per request, one message per batch, one daily digest |
 
 ## Run & deploy
@@ -224,6 +240,6 @@ node --test bots/authdiff/tgcloud/tests/*.test.mjs
 
 ## Proof video
 
-Link: _to be added_ (3–5 min: live Workers bot + Mini App, empty-scope and out-of-scope refusal, Juice Shop BOLA/BFLA heatmap + Markdown report export, Cloudflare logs, and the `tgcloud` half on the local Telegram runner).
+Link: _to be added_ (3–5 min: live Workers bot + Mini App, empty-scope and out-of-scope refusal, Juice Shop BOLA/BFLA heatmap + Markdown report export, fix advice and retest, Cloudflare logs, and the `tgcloud` half on the local Telegram runner).
 
 - **Telegram Serverless (`tgcloud`) access status:** The `bots/authdiff/tgcloud/` implementation, Mini App, and unit tests are complete and pass `npm run validate` and `node --test bots/authdiff/tgcloud/tests/*.test.mjs` against `workers-engine-tgcloud/testing` fakes. Because the author's Telegram account is on the `@BotFather` Serverless waitlist, live testing uses the repository's waitlist runner (`npm run dev:tgcloud -- authdiff` with a dedicated test bot and git-ignored `.dev.vars.local`) as documented in [knowledge/06-tgcloud.md](../../knowledge/06-tgcloud.md#bekleme-listesindeyken-yerel-telegram-testi). Instead of `tgcloud status`, the proof video shows the BotFather waitlist screenshot (personal info hidden), one allowed flow and one refused request (an admin command under `LOCAL_ADMIN=0`) on the local runner. The `tgcloud` Mini App does not run locally; its endpoints are verified by unit tests.

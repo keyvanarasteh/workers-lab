@@ -36,6 +36,23 @@ node authdiff-agent.mjs --config lab.config.json --out run.json     # run agains
 node authdiff-agent.mjs --config lab.config.json --send             # run, then sign and send to the Workers bot
 ```
 
+After the developer's fix, run `--send` again and press **Retest vs previous run** (or `/compare`) in the bot:
+it lists what was fixed, what is still open and what is new.
+
+### Draft a request list from a HAR (optional)
+
+Browse the lab app once with the browser's developer tools open, save the Network tab as a HAR, then:
+
+```bash
+node authdiff-agent.mjs --from-har session.har --config draft.json  # writes a draft; sends NOTHING
+```
+
+Only same-origin, lab-host, JSON `GET` request lines are used. Numbers, UUIDs and long hex ids in the path become
+`{id}`, and at most two objects per template are kept. Headers, cookies, query strings and bodies in the HAR are
+never copied, and an existing file is never overwritten. The draft has no labels: set `owner`, `admin_only` or
+`public` yourself (the agent prints a TODO line per object request), then check it with `--plan`. The HAR file itself
+contains your session tokens: keep it in the VM and delete it afterwards.
+
 ## Request list
 
 | Field | Meaning |

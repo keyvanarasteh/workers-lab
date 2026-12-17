@@ -3,7 +3,9 @@ import {
   type AppContext, type BotContext, type EndpointContext, type Middleware,
 } from '@workers-lab/engine';
 import { adminPage } from './admin';
+import { aiFix } from './ai';
 import { normalizeScopeEntry } from './batch';
+import { compareText, fixText } from './compare';
 import { cellsOf, counts, findingText, matrixText, runLine } from './format';
 import { agentKeyFor, ingest, processBatch } from './ingest';
 import { en, tr } from './locales';
@@ -11,7 +13,7 @@ import { mcp, mcpMethodNotAllowed } from './mcp';
 import { runButtons } from './notify';
 import {
   addScope, audit, cleanupOld, deleteRun, digestCounts, forgetAdmin, getFinding, getRun, listAudit, listFindings, listRuns,
-  listScope, removeScope, setTriage, TRIAGE, type Triage,
+  listScope, previousRun, removeScope, setTriage, TRIAGE, type Triage,
 } from './store';
 
 const RUN_ID_RE = /^[a-f0-9]{12}$/;
@@ -82,11 +84,41 @@ async function showCritical(c: AppContext, runId: string): Promise<unknown> {
 }
 
 function triageButtons(id: number, t: (k: string) => string) {
-  return [[
-    { text: t('btn_confirm'), data: `ad:t:${id}:c` },
-    { text: t('btn_fp'), data: `ad:t:${id}:f` },
-    { text: t('btn_public'), data: `ad:t:${id}:p` },
-  ]];
+  return [
+    [
+      { text: t('btn_confirm'), data: `ad:t:${id}:c` },
+      { text: t('btn_fp'), data: `ad:t:${id}:f` },
+      { text: t('btn_public'), data: `ad:t:${id}:p` },
+    ],
+    [{ text: t('btn_fix'), data: `ad:x:${id}` }],
+  ];
+}
+
+/** `/compare` alone compares the admin's two latest runs; `/compare <id> <id>` any two of them, ordered by date. */
+async function compareCommand(c: AppContext, args: string): Promise<unknown> {
+  const me = c.userId ?? 0;
+  const ids = args.trim().split(/\s+/).filter(Boolean);
+  let pair;
+  if (ids.length === 0) {
+    const latest = await listRuns(c.env.DB, me, 2);
+    if (latest.length < 2) return c.reply(c.t('compare_need_two'));
+    pair = [latest[1]!, latest[0]!];
+  } else if (ids.length === 2 && ids.every((id) => RUN_ID_RE.test(id))) {
+    const [x, y] = await Promise.all(ids.map((id) => getRun(c.env.DB, me, id)));
+    if (!x || !y) return c.reply(c.t('run_missing'));
+    pair = x.created_at <= y.created_at ? [x, y] : [y, x];
+  } else {
+    return c.reply(c.t('usage_compare'));
+  }
+  await audit(c.env.DB, me, 'compare', `${pair[0]!.id}>${pair[1]!.id}`, 'ok');
+  return c.reply(compareText(pair[0]!, pair[1]!));
+}
+
+async function showFix(c: AppContext, id: number): Promise<unknown> {
+  const f = await getFinding(c.env.DB, c.userId ?? 0, id);
+  if (!f) return c.reply(c.t('finding_missing'));
+  const ai = await aiFix(c.env, f, c.locale);
+  return c.reply(fixText(f, c.locale, ai));
 }
 
 // ── Mini App endpoints (signed init data; admins in ADMIN_CHAT_IDS only) ───────────────────────────────────
@@ -178,6 +210,8 @@ export default defineModule({
     { command: 'runs', description: { tr: 'Son çalıştırmalar', en: 'Latest runs' }, admin: true },
     { command: 'matrix', description: { tr: 'Rol × uç nokta matrisi', en: 'Role × endpoint matrix' }, admin: true },
     { command: 'finding', description: { tr: 'Bir bulgunun kartı', en: 'One finding card' }, admin: true },
+    { command: 'compare', description: { tr: 'Düzeltme sonrası tekrar test: iki çalıştırmayı karşılaştır', en: 'Retest: compare two runs' }, admin: true },
+    { command: 'fix', description: { tr: 'Bir bulgu için düzeltme önerisi', en: 'Fix advice for one finding' }, admin: true },
     { command: 'logs', description: { tr: 'Kayıt defteri', en: 'Audit log' }, admin: true },
     { command: 'agentkey', description: { tr: 'Yerel ajanın imza anahtarı', en: 'Signing key for the local agent' }, admin: true },
   ],
@@ -200,6 +234,11 @@ export default defineModule({
       const f = await getFinding(c.env.DB, c.userId ?? 0, id);
       if (!f) return c.reply(c.t('finding_missing'));
       return c.replyWithKeyboard(findingText(f), triageButtons(f.id, (k) => c.t(k)));
+    }));
+    r.onCommand('compare', admin((c, cmd) => compareCommand(c, cmd.args)));
+    r.onCommand('fix', admin((c, cmd) => {
+      const id = Number(cmd.args.trim());
+      return Number.isInteger(id) && id > 0 ? showFix(c, id) : c.reply(c.t('usage_fix'));
     }));
     r.onCommand('logs', admin(async (c) => {
       const rows = await listAudit(c.env.DB, c.userId ?? 0, 15);
@@ -227,6 +266,15 @@ export default defineModule({
       await c.answer();
       if (kind === 'm' && id) return showMatrix(c, id);
       if (kind === 'c' && id) return showCritical(c, id);
+      if (kind === 'x' && id && /^[0-9]{1,12}$/.test(id)) return showFix(c, Number(id));
+      if (kind === 'r' && id && RUN_ID_RE.test(id)) {
+        const run = await getRun(c.env.DB, me, id);
+        if (!run) return c.reply(c.t('run_missing'));
+        const prev = await previousRun(c.env.DB, me, run);
+        if (!prev) return c.reply(c.t('compare_need_two'));
+        await audit(c.env.DB, me, 'compare', `${prev.id}>${run.id}`, 'ok');
+        return c.reply(compareText(prev, run));
+      }
       if (kind === 'd' && id && RUN_ID_RE.test(id)) {
         return c.replyWithKeyboard(c.t('confirm_delete'), [[{ text: c.t('btn_yes_delete'), data: `ad:dy:${id}` }]]);
       }

@@ -35,6 +35,11 @@ export const tr: Record<string, string> = {
   private_only: 'AuthDiff bulguları gizlidir: bu komutu botla özel sohbette kullanın.',
   agentkey: '<b>Yerel ajan imza anahtarı</b> (yalnızca sizin için)\n<code>{key}</code>\n\nAjanın <code>.env</code> dosyasına <code>AUTHDIFF_AGENT_KEY</code> olarak, <code>AUTHDIFF_ADMIN_ID={id}</code> ile birlikte yazın, sonra bu mesajı silin.',
   agentkey_closed: 'AUTHDIFF_AGENT_KEY secret ayarlı değil: imzalı giriş kapalı.',
+  btn_fix: '🛠 Nasıl düzeltilir?',
+  btn_retest: '🔁 Öncekiyle karşılaştır',
+  usage_compare: 'Kullanım: <code>/compare</code> (son iki çalıştırma) veya <code>/compare &lt;run_id&gt; &lt;run_id&gt;</code>',
+  compare_need_two: 'Karşılaştırmak için en az iki çalıştırma gerekir. Düzeltmeden sonra ajanı tekrar <code>--send</code> ile çalıştırın.',
+  usage_fix: 'Kullanım: <code>/fix &lt;bulgu_id&gt;</code>',
 };
 
 export const en: Record<string, string> = {
@@ -74,4 +79,9 @@ export const en: Record<string, string> = {
   private_only: 'AuthDiff findings are private: use this command in your private chat with the bot.',
   agentkey: '<b>Local agent signing key</b> (yours only)\n<code>{key}</code>\n\nPut it in the agent\'s <code>.env</code> as <code>AUTHDIFF_AGENT_KEY</code>, with <code>AUTHDIFF_ADMIN_ID={id}</code>, then delete this message.',
   agentkey_closed: 'The AUTHDIFF_AGENT_KEY secret is not set: signed ingest is closed.',
+  btn_fix: '🛠 How to fix?',
+  btn_retest: '🔁 Retest vs previous run',
+  usage_compare: 'Usage: <code>/compare</code> (latest two runs) or <code>/compare &lt;run_id&gt; &lt;run_id&gt;</code>',
+  compare_need_two: 'A retest needs at least two runs. After the fix, run the agent again with <code>--send</code>.',
+  usage_fix: 'Usage: <code>/fix &lt;finding_id&gt;</code>',
 };

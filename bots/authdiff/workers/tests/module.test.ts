@@ -264,6 +264,90 @@ test('cross-admin: another admin cannot read, triage or delete my run', async ()
   assert.equal(mine.findings[0]!.req, 'b1');
 });
 
+/** Two runs of the same admin: the first leaks user_a's basket to user_b, the retest after the fix refuses it. */
+async function twoRuns() {
+  const s = setup();
+  await ingest(await signed(batchBody()), s.env, s.ctx, {});
+  const fixed = batchBody([
+    rec({ req: 'b1', role: 'user_a' }),
+    rec({ req: 'b1', role: 'user_b', status: 403, body_len: 30, json_keys: ['error'], body_sha256: 'd'.repeat(64) }),
+    rec({ req: 'b1', role: 'anon', status: 401, body_len: 20, json_keys: ['error'], body_sha256: 'c'.repeat(64) }),
+  ]);
+  await ingest(await signed(fixed), s.env, s.ctx, {});
+  const ids = s.d1.rows<{ id: string }>('SELECT id FROM ad_runs ORDER BY rowid').map((r) => r.id);
+  // both arrive in the same second in a test: make the order explicit
+  s.d1.exec('UPDATE ad_runs SET created_at = 100 WHERE id = ?', ids[0]);
+  s.d1.exec('UPDATE ad_runs SET created_at = 200 WHERE id = ?', ids[1]);
+  return { ...s, first: ids[0]!, second: ids[1]! };
+}
+
+test('/compare: the latest two runs, or two given ids, show the fixed BOLA; the retest button does the same', async () => {
+  const { d1, env, first, second } = await twoRuns();
+  const { core, api, bot } = botCore(env);
+  await handleMessage(bot.registry, fakeMessage('/compare'), core);
+  const latest = String(api.sent().at(-1)?.text);
+  assert.match(latest, new RegExp(`${first}</code> → <code>${second}`));
+  assert.match(latest, /fixed 1 · 🆕 new 0 · ⚠️ still open 0/);
+  assert.match(latest, /BOLA_CONFIRMED → 🟩 ENFORCED/);
+
+  await handleMessage(bot.registry, fakeMessage(`/compare ${second} ${first}`), core);
+  assert.equal(String(api.sent().at(-1)?.text), latest, 'the order comes from the run dates, not the arguments');
+
+  await handleCallbackQuery(bot.registry, fakeCallback(`ad:r:${second}`), core);
+  assert.equal(String(api.sent().at(-1)?.text), latest);
+  await handleCallbackQuery(bot.registry, fakeCallback(`ad:r:${first}`), core);
+  assert.match(String(api.sent().at(-1)?.text), /at least two runs/);
+
+  await handleMessage(bot.registry, fakeMessage('/compare nope'), core);
+  assert.match(String(api.sent().at(-1)?.text), /Usage/);
+  assert.equal(d1.rows("SELECT * FROM ad_audit WHERE action = 'compare'").length, 3);
+});
+
+test('/compare: another admin\'s runs are "not found", and a group chat is refused', async () => {
+  const { env, first, second } = await twoRuns();
+  const other = { from: { id: 7, is_bot: false, first_name: 'Eve' }, chat: { id: 7, type: 'private' as const } };
+  const twoAdmins = botCore({ ...env, ADMIN_CHAT_IDS: `${ADMIN},7` } as Env);
+  await handleMessage(twoAdmins.bot.registry, fakeMessage(`/compare ${first} ${second}`, other), twoAdmins.core);
+  assert.match(String(twoAdmins.api.sent().at(-1)?.text), /not found/i);
+  const { core, api, bot } = botCore(env);
+  await handleMessage(bot.registry, fakeMessage('/compare', { chat: { id: -100, type: 'group' as const } }), core);
+  assert.match(String(api.sent().at(-1)?.text), /private/i);
+});
+
+test('/fix and the fix button: fixed advice always, the Workers AI part only from finding facts', async () => {
+  const s = setup();
+  await ingest(await signed(batchBody()), s.env, s.ctx, {});
+  const id = s.d1.rows<{ id: number }>('SELECT id FROM ad_findings')[0]!.id;
+
+  const noAi = botCore(s.env);
+  await handleMessage(noAi.bot.registry, fakeMessage(`/fix ${id}`), noAi.core);
+  const plain = String(noAi.api.sent().at(-1)?.text);
+  assert.match(plain, /owner_id/);
+  assert.match(plain, /API1:2023/);
+  assert.ok(!plain.includes('Workers AI'));
+
+  const seen: string[] = [];
+  const ai = { run: async (_m: string, input: { messages: { content: string }[] }) => {
+    seen.push(input.messages.map((m) => m.content).join('\n'));
+    return { response: 'Check that the basket belongs to the session user; answer 404 otherwise.' };
+  } };
+  const withAi = botCore({ ...s.env, AI: ai } as unknown as Env);
+  await handleCallbackQuery(withAi.bot.registry, fakeCallback(`ad:x:${id}`), withAi.core);
+  const text = String(withAi.api.sent().at(-1)?.text);
+  assert.match(text, /Workers AI/);
+  assert.match(text, /belongs to the session user/);
+  assert.equal(seen.length, 1);
+  assert.match(seen[0]!, /BOLA_CONFIRMED/);
+  assert.ok(!seen[0]!.includes('a'.repeat(64)) && !seen[0]!.includes('Products'), 'no hash or key name reaches the model');
+
+  const broken = botCore({ ...s.env, AI: { run: async () => { throw new Error('quota'); } } } as unknown as Env);
+  await handleMessage(broken.bot.registry, fakeMessage(`/fix ${id}`), broken.core);
+  assert.match(String(broken.api.sent().at(-1)?.text), /owner_id/, 'an AI error falls back to the fixed advice');
+
+  await handleMessage(noAi.bot.registry, fakeMessage('/fix abc'), noAi.core);
+  assert.match(String(noAi.api.sent().at(-1)?.text), /Usage/);
+});
+
 test('callbacks: a crafted triage code like toString is ignored', async () => {
   const { d1, env, ctx } = setup();
   await ingest(await signed(batchBody()), env, ctx, {});

@@ -5,10 +5,11 @@ import { escapeHtml } from './engine/format.js';
 import { inlineKeyboard } from './engine/keyboard.js';
 import { rateLimit } from './engine/ratelimit.js';
 import { validateRawBatch, normalizeScopeEntry } from './batch.js';
+import { compareText, fixText } from './compare.js';
 import { diff } from './diff.js';
 import {
-  addScope, audit, deleteRun, forgetAdmin, getFinding, getRun, listAudit, listFindings, listRuns, listScope, removeScope,
-  saveRun, setTriage,
+  addScope, audit, deleteRun, forgetAdmin, getFinding, getRun, listAudit, listFindings, listRuns, listScope, previousRun,
+  removeScope, saveRun, setTriage,
 } from './store.js';
 import { findingText, matrixText, runLine, summaryText } from './views.js';
 
@@ -50,14 +51,38 @@ function runButtons(run) {
   return [
     [{ text: '🗺 Matrix', data: `ad:m:${run.id}` }],
     [{ text: '🔥 Critical', data: `ad:c:${run.id}` }, { text: '🗑 Delete', data: `ad:d:${run.id}` }],
+    [{ text: '🔁 Retest vs previous run', data: `ad:r:${run.id}` }],
   ];
 }
 
-const triageButtons = (id) => [[
-  { text: '✅ Confirm', data: `ad:t:${id}:c` },
-  { text: '🚫 False positive', data: `ad:t:${id}:f` },
-  { text: '🌐 Public', data: `ad:t:${id}:p` },
-]];
+const triageButtons = (id) => [
+  [
+    { text: '✅ Confirm', data: `ad:t:${id}:c` },
+    { text: '🚫 False positive', data: `ad:t:${id}:f` },
+    { text: '🌐 Public', data: `ad:t:${id}:p` },
+  ],
+  [{ text: '🛠 How to fix?', data: `ad:x:${id}` }],
+];
+
+const NEED_TWO = 'A retest needs at least two runs. After the fix, upload the new batch in the Mini App.';
+
+async function compareCommand({ userId, args, reply }) {
+  const ids = args.trim().split(/\s+/).filter(Boolean);
+  let pair;
+  if (ids.length === 0) {
+    const latest = await listRuns(userId, 2);
+    if (latest.length < 2) return reply(NEED_TWO);
+    pair = [latest[1], latest[0]];
+  } else if (ids.length === 2 && ids.every((id) => RUN_ID_RE.test(id))) {
+    const [x, y] = await Promise.all(ids.map((id) => getRun(userId, id)));
+    if (!x || !y) return reply('Run not found.');
+    pair = x.createdAt <= y.createdAt ? [x, y] : [y, x];
+  } else {
+    return reply('Usage: <code>/compare</code> (latest two runs) or <code>/compare &lt;run_id&gt; &lt;run_id&gt;</code>');
+  }
+  await audit(userId, 'compare', `${pair[0].id}>${pair[1].id}`, 'ok');
+  return reply(compareText(pair[0], pair[1]));
+}
 
 /** Admins only, and only in their private chat: findings must never reach a group. */
 function adminCommand(run) {
@@ -121,6 +146,15 @@ export const commands = {
       return reply(findingText(f), { reply_markup: inlineKeyboard(triageButtons(f.id)) });
     }),
   },
+  compare: { description: 'Retest: compare two runs', run: adminCommand(compareCommand) },
+  fix: {
+    description: 'Fix advice for one finding',
+    run: adminCommand(async ({ userId, args, reply }) => {
+      const f = /^[a-f0-9]{12}$/.test(args.trim()) ? await getFinding(userId, args.trim()) : null;
+      if (!f) return reply('Finding not found. Usage: <code>/fix &lt;id&gt;</code>');
+      return reply(fixText(f));
+    }),
+  },
   logs: {
     description: 'Audit log',
     run: adminCommand(async ({ userId, reply }) => {
@@ -146,6 +180,18 @@ const callbacks = {
       for (const f of high.slice(0, 5)) await reply(findingText(f), { reply_markup: inlineKeyboard(triageButtons(f.id)) });
       if (high.length > 5) await reply(`… and ${high.length - 5} more high findings: <code>/matrix ${escapeHtml(id)}</code>`);
       return undefined;
+    }
+    if (kind === 'x' && id && /^[a-f0-9]{12}$/.test(id)) {
+      const f = await getFinding(userId, id);
+      return reply(f ? fixText(f) : 'Finding not found.');
+    }
+    if (kind === 'r' && id && RUN_ID_RE.test(id)) {
+      const run = await getRun(userId, id);
+      if (!run) return reply('Run not found.');
+      const prev = await previousRun(userId, run);
+      if (!prev) return reply(NEED_TWO);
+      await audit(userId, 'compare', `${prev.id}>${run.id}`, 'ok');
+      return reply(compareText(prev, run));
     }
     if (kind === 'd' && id && RUN_ID_RE.test(id)) {
       return reply('Delete this run and its findings?', { reply_markup: inlineKeyboard([[{ text: 'Yes, delete', data: `ad:dy:${id}` }]]) });

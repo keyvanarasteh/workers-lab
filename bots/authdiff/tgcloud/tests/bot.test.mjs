@@ -92,6 +92,50 @@ test('tgcloud: crafted triage code is ignored; delete callback works for the own
   assert.equal(await db.$count(adFindings), 0);
 });
 
+test('tgcloud: /compare and the retest button show the fixed BOLA; /fix gives reviewed advice', async () => {
+  await asAdmin();
+  await bot.message(msg('/scope add 192.168.56.10:3000'));
+  await bot.message(msg('/compare'));
+  assert.match(sent().at(-1).text, /at least two runs/);
+  const first = await upload({ batch: labBatch() }, ep(ADMIN));
+  const fixedBatch = labBatch();
+  fixedBatch.records[1] = lab({ req: 'b1', role: 'user_b', status: 403, body_len: 30, json_keys: ['error'], body_sha256: 'd'.repeat(64) });
+  const second = await upload({ batch: fixedBatch }, ep(ADMIN));
+  // both arrive in the same second in a test: make the order explicit
+  const rows = await db.select().from(adRuns).all();
+  for (const r of rows) {
+    await db.insert(adRuns).values({ ...r, createdAt: r.id === first.run ? 100 : 200 }).onConflictDoUpdate({ target: adRuns.id, set: { createdAt: r.id === first.run ? 100 : 200 } }).run();
+  }
+
+  await bot.message(msg('/compare'));
+  const text = sent().at(-1).text;
+  assert.match(text, new RegExp(`${first.run}</code> → <code>${second.run}`));
+  assert.match(text, /fixed 1 · 🆕 new 0 · ⚠️ still open 0/);
+  await bot.message(msg(`/compare ${second.run} ${first.run}`));
+  assert.equal(sent().at(-1).text, text);
+  const cb = (data) => bot.callbackQuery({ id: 'q', data, from: { id: ADMIN }, message: { chat: { id: ADMIN, type: 'private' } } });
+  await cb(`ad:r:${second.run}`);
+  assert.equal(sent().at(-1).text, text);
+
+  const fid = (await db.select().from(adFindings).all()).find((f) => f.runId === first.run).id;
+  await bot.message(msg(`/fix ${fid}`));
+  assert.match(sent().at(-1).text, /owner_id/);
+  assert.match(sent().at(-1).text, /API1:2023/);
+  await cb(`ad:x:${fid}`);
+  assert.match(sent().at(-1).text, /How to fix/);
+  await bot.message(msg('/fix nope'));
+  assert.match(sent().at(-1).text, /Usage/);
+});
+
+test('tgcloud: /compare never shows another admin\'s runs', async () => {
+  await asAdmin([ADMIN, 8]);
+  await bot.message(msg('/scope add 192.168.56.10:3000'));
+  const a = await upload({ batch: labBatch() }, ep(ADMIN));
+  const b = await upload({ batch: labBatch() }, ep(ADMIN));
+  await bot.message(msg(`/compare ${a.run} ${b.run}`, { id: 8, type: 'private' }, { id: 8, first_name: 'Eve' }));
+  assert.match(sent().at(-1).text, /Run not found/);
+});
+
 test('tgcloud: /forget, 30-day cleanup and the daily digest', async () => {
   await asAdmin();
   await bot.message(msg('/scope add 192.168.56.10:3000'));

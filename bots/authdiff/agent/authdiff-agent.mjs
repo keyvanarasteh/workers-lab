@@ -10,6 +10,7 @@
  *   node authdiff-agent.mjs --config lab.config.json --plan                 # print the calls, send NOTHING
  *   node authdiff-agent.mjs --config lab.config.json --out run.json         # run against the lab, save the batch
  *   node authdiff-agent.mjs --config lab.config.json --send                 # run, then sign and send to Workers
+ *   node authdiff-agent.mjs --from-har session.har --config draft.json      # draft a config from a browser HAR, send NOTHING
  *   add --allow-destructive to permit POST/PUT/PATCH/DELETE and the method-override probe (lab only)
  *
  * Zero dependencies: Node 18+ built-ins only.
@@ -289,8 +290,73 @@ export async function runPlan(cfg, plan, tokens, fetchImpl = fetch) {
   };
 }
 
+// ── HAR import ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Static files, translation bundles included (`/assets/i18n/en.json`), are not API endpoints. */
+const STATIC_RE = /(\.(js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|html?|json)$|\/(assets|static)\/)/i;
+const ID_SEGMENT_RE = /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{24,64})$/i;
+export const HAR_MAX_REQUESTS = 40;
+
+/** `/rest/basket/6` → `/rest/basket/{id}`: numbers, UUIDs and long hex ids become `{id}`. */
+export function templateOf(pathname) {
+  return pathname.split('/').map((s) => (ID_SEGMENT_RE.test(s) ? '{id}' : s)).join('/');
+}
+
+/**
+ * Turns a browser HAR export into a draft lab config. Only the request line is used: same-origin, lab-host,
+ * GET requests that answered JSON. Headers, cookies, tokens, query values and bodies in the HAR are never copied.
+ * The draft has no owner/admin_only/public labels: those are the tester's decision (see `todo`).
+ */
+export function harToConfig(har, { roles = ['anon', 'user_a', 'user_b', 'admin'], label = 'har import' } = {}) {
+  const entries = har?.log?.entries;
+  if (!Array.isArray(entries)) throw new Error('not a HAR file (log.entries missing)');
+  let origin = null;
+  const seen = new Map();
+  for (const e of entries) {
+    const method = String(e?.request?.method ?? '').toUpperCase();
+    const raw = String(e?.request?.url ?? '');
+    const url = parseHttpUrl(raw);
+    if (method !== 'GET' || !url || !isLabHost(url.hostname)) continue;
+    const mime = String(e?.response?.content?.mimeType ?? '');
+    if (!/json/i.test(mime) || STATIC_RE.test(url.path)) continue;
+    // the query string is dropped on purpose: its values may hold ids or tokens
+    const o = `${/^https:/i.test(raw) ? 'https' : 'http'}://${url.host}`;
+    origin ??= o;
+    if (o !== origin) continue; // one target per config
+    const template = templateOf(url.path);
+    const list = seen.get(template) ?? [];
+    if (list.length >= 2) continue; // two objects per template are enough to compare owners
+    if (!list.includes(url.path)) list.push(url.path);
+    seen.set(template, list);
+  }
+  if (!origin) throw new Error('no same-origin JSON GET request to a lab address in this HAR');
+  const requests = [];
+  const todo = [];
+  for (const [template, paths] of seen) {
+    for (const [i, path] of paths.entries()) {
+      if (requests.length >= HAR_MAX_REQUESTS) break;
+      const base = template.replace(/[{}]/g, '').split('/').filter(Boolean).slice(-2).join('-').replace(/[^A-Za-z0-9_.-]/g, '') || 'root';
+      let req = paths.length > 1 ? `${base}-${i + 1}` : base;
+      if (requests.some((r) => r.req === req)) req = `${req}-${requests.length}`;
+      requests.push({ req, path, path_template: template });
+      if (template.includes('{id}')) todo.push(`${req}: object id in the path, set "owner" to the role that owns ${path}`);
+    }
+  }
+  const host = origin.replace(/^https?:\/\//, '');
+  return {
+    config: {
+      label, base_url: origin, scope: [host], roles, admin_roles: roles.includes('admin') ? ['admin'] : [],
+      delay_ms: 300, max_requests: 300, timeout_ms: 8000, verb_probe: true,
+      sensitive_keys: ['role', 'isAdmin', 'password', 'passwordHash', 'token', 'totpSecret', 'email', 'phone', 'address'],
+      deny_patterns: ['unauthori[sz]ed', 'forbidden', 'access denied', 'not allowed'],
+      requests,
+    },
+    todo,
+  };
+}
+
 export function parseArgs(argv) {
-  const args = { config: null, plan: false, send: false, out: null, allowDestructive: false };
+  const args = { config: null, plan: false, send: false, out: null, allowDestructive: false, har: null };
   const value = (i, flag) => {
     const v = argv[i];
     if (v === undefined || v.startsWith('--')) throw new Error(`${flag} needs a value`);
@@ -303,14 +369,28 @@ export function parseArgs(argv) {
     else if (a === '--plan' || a === '--dry-run') args.plan = true;
     else if (a === '--send') args.send = true;
     else if (a === '--allow-destructive') args.allowDestructive = true;
+    else if (a === '--from-har') args.har = value(++i, a);
     else throw new Error(`unknown argument ${a}`);
   }
-  if (!args.config) throw new Error('missing --config <file>');
+  if (!args.config) throw new Error(args.har ? 'missing --config <file> (where to write the draft)' : 'missing --config <file>');
+  if (args.har && (args.send || args.plan || args.out)) throw new Error('--from-har only writes a draft config; run it again with --plan afterwards');
   return args;
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (args.har) {
+    const target = resolve(args.config);
+    if (existsSync(target)) throw new Error(`${args.config} already exists: choose a new file name for the draft`);
+    const { config, todo } = harToConfig(JSON.parse(readFileSync(resolve(args.har), 'utf8')));
+    const problem = checkConfig(config);
+    if (problem) throw new Error(`draft refused: ${problem}`);
+    writeFileSync(target, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    console.log(`draft config with ${config.requests.length} requests written to ${args.config} (no header, cookie or token was copied)`);
+    for (const t of todo) console.log(`  TODO ${t}`);
+    console.log('Label admin-only and public requests too, then check it with --plan.');
+    return;
+  }
   const cfgPath = resolve(args.config);
   const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
   const problem = checkConfig(cfg);

@@ -63,6 +63,14 @@ export async function getRun(adminId, runId) {
   return run && run.adminId === adminId ? run : null;
 }
 
+/** The same admin's run just before this one, for the retest button. */
+export async function previousRun(adminId, run) {
+  const runs = await listRuns(adminId, 200);
+  return runs
+    .filter((r) => r.id !== run.id && (r.createdAt < run.createdAt || (r.createdAt === run.createdAt && r.id < run.id)))
+    .sort((x, y) => y.createdAt - x.createdAt || (y.id < x.id ? -1 : 1))[0] ?? null;
+}
+
 const SEV = { high: 0, medium: 1 };
 export async function listFindings(adminId, runId) {
   const rows = await db.select().from(adFindings).where(eq(adFindings.runId, runId)).all();

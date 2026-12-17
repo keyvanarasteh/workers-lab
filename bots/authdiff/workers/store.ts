@@ -113,6 +113,14 @@ export async function getRun(db: D1Database, adminId: number, runId: string): Pr
   return db.prepare('SELECT * FROM ad_runs WHERE id = ? AND admin_id = ?').bind(runId, adminId).first<RunRow>();
 }
 
+/** The same admin's run just before this one, for the retest button. */
+export async function previousRun(db: D1Database, adminId: number, run: RunRow): Promise<RunRow | null> {
+  return db.prepare(
+    'SELECT * FROM ad_runs WHERE admin_id = ? AND id <> ? AND (created_at < ? OR (created_at = ? AND id < ?)) ' +
+    'ORDER BY created_at DESC, id DESC LIMIT 1',
+  ).bind(adminId, run.id, run.created_at, run.created_at, run.id).first<RunRow>();
+}
+
 export async function listFindings(db: D1Database, adminId: number, runId: string): Promise<FindingRow[]> {
   const { results } = await db.prepare(
     "SELECT * FROM ad_findings WHERE run_id = ? AND admin_id = ? ORDER BY CASE severity WHEN 'high' THEN 0 ELSE 1 END, id",

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, createHash } from 'node:crypto';
 import {
-  buildPlan, canonicalJson, checkConfig, collectJsonKeys, isLabHost, parseArgs, parseEnv, runPlan, signBatch, summarizeBody,
+  buildPlan, canonicalJson, checkConfig, collectJsonKeys, harToConfig, isLabHost, parseArgs, parseEnv, runPlan, signBatch, summarizeBody,
+  templateOf,
 } from '../../agent/authdiff-agent.mjs';
 import { validateParsedBatch, validateRawBatch } from '../tgcloud/lib/batch.js';
 import { diff } from '../tgcloud/lib/diff.js';
@@ -148,4 +149,54 @@ test('agent: a stalled request is aborted after timeout_ms', async () => {
   const batch = await runPlan(c, buildPlan(c), new Map(), stalled);
   assert.equal(batch.records[0].status, 0);
   assert.ok(Date.now() - t0 < 3000);
+});
+
+// ── HAR import ──────────────────────────────────────────────────────────────────────────────────────────────
+
+const entry = (url, mimeType = 'application/json', method = 'GET', extra = {}) => ({
+  request: {
+    method, url,
+    headers: [{ name: 'Authorization', value: 'Bearer SECRET-TOKEN-VALUE' }, { name: 'Cookie', value: 'token=SECRET-COOKIE' }],
+    ...extra,
+  },
+  response: { status: 200, content: { mimeType, text: '{"email":"jim@juice-sh.op","password":"hash"}' } },
+});
+
+test('har: ids become {id}, at most two objects per template, only same-origin JSON GETs to a lab host', () => {
+  assert.equal(templateOf('/rest/basket/6'), '/rest/basket/{id}');
+  assert.equal(templateOf('/api/Users/0c2e4b1a-1f2d-4c3b-9a8e-123456789abc/cards'), '/api/Users/{id}/cards');
+  const har = { log: { entries: [
+    entry('http://192.168.56.103:3000/rest/basket/2'),
+    entry('http://192.168.56.103:3000/rest/basket/3'),
+    entry('http://192.168.56.103:3000/rest/basket/4'),
+    entry('http://192.168.56.103:3000/api/Products?q=apple&token=abc'),
+    entry('http://192.168.56.103:3000/main.js', 'application/javascript'),
+    entry('http://192.168.56.103:3000/rest/user/login', 'application/json', 'POST'),
+    entry('http://192.168.56.103:3000/assets/i18n/en.json'),
+    entry('https://cdn.example.com/api/x'),
+    entry('http://192.168.56.104:3000/api/Other'),
+  ] } };
+  const { config, todo } = harToConfig(har);
+  assert.equal(config.base_url, 'http://192.168.56.103:3000');
+  assert.deepEqual(config.scope, ['192.168.56.103:3000']);
+  assert.deepEqual(config.requests.map((r) => r.path), ['/rest/basket/2', '/rest/basket/3', '/api/Products']);
+  assert.ok(config.requests.every((r) => r.owner === undefined && !r.admin_only && !r.public), 'labels stay the tester\'s decision');
+  assert.equal(todo.length, 2);
+  assert.equal(checkConfig(config), null, 'the draft passes the same fail-closed config check');
+  assert.equal(config.requests.length, new Set(config.requests.map((r) => r.req)).size);
+});
+
+test('har: no header, cookie, query value or body from the HAR reaches the draft', () => {
+  const { config } = harToConfig({ log: { entries: [entry('http://192.168.56.103:3000/rest/basket/2?token=QUERY-SECRET')] } });
+  const out = JSON.stringify(config);
+  for (const secret of ['SECRET-TOKEN-VALUE', 'SECRET-COOKIE', 'QUERY-SECRET', 'jim@juice-sh.op', 'Authorization']) {
+    assert.ok(!out.includes(secret), secret);
+  }
+});
+
+test('har: a file with no lab JSON request, or not a HAR at all, is refused', () => {
+  assert.throws(() => harToConfig({}), /not a HAR/);
+  assert.throws(() => harToConfig({ log: { entries: [entry('https://api.example.com/users/1')] } }), /no same-origin JSON GET/);
+  assert.throws(() => parseArgs(['--from-har', 'a.har', '--config', 'd.json', '--send']), /only writes a draft/);
+  assert.equal(parseArgs(['--from-har', 'a.har', '--config', 'd.json']).har, 'a.har');
 });

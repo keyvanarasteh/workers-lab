@@ -4,10 +4,13 @@ import { getRun, listFindings, type RunRow } from './store';
 
 /** Buttons under a run: callbacks always, the Mini App only when PUBLIC_URL is a real https URL. */
 export function runButtons(env: Env, run: RunRow, t: (k: string) => string): Btn[][] {
-  const rows: Btn[][] = [[
-    { text: t('btn_critical'), data: `ad:c:${run.id}` },
-    { text: t('btn_delete'), data: `ad:d:${run.id}` },
-  ]];
+  const rows: Btn[][] = [
+    [
+      { text: t('btn_critical'), data: `ad:c:${run.id}` },
+      { text: t('btn_delete'), data: `ad:d:${run.id}` },
+    ],
+    [{ text: t('btn_retest'), data: `ad:r:${run.id}` }],
+  ];
   const base = env.PUBLIC_URL ?? '';
   if (/^https:\/\/[^\s]+$/.test(base) && !base.includes('REPLACE_WITH')) {
     rows.unshift([{ text: t('btn_open'), webApp: `${base.replace(/\/+$/, '')}/tg/app/?run=${encodeURIComponent(run.id)}` }]);
@@ -17,7 +20,9 @@ export function runButtons(env: Env, run: RunRow, t: (k: string) => string): Btn
   return rows;
 }
 
-const EN: Record<string, string> = { btn_open: '🗺 Heatmap', btn_critical: '🔥 Critical', btn_delete: '🗑 Delete' };
+const EN: Record<string, string> = {
+  btn_open: '🗺 Heatmap', btn_critical: '🔥 Critical', btn_delete: '🗑 Delete', btn_retest: '🔁 Retest vs previous run',
+};
 
 /** One message per ingested batch, to the admin who sent it. */
 export async function notifyRun(core: BotContext, adminId: number, runId: string): Promise<void> {

@@ -9,8 +9,8 @@
   },
   "summary": "Cross-role authorization tester: a local os-lab agent replays requests per role, the bot diffs privacy-safe summaries to prove BOLA, BFLA, field leaks and verb bypasses, scope-first and passive from the cloud.",
   "platforms": ["workers", "tgcloud"],
-  "features": ["d1", "cron", "callbacks", "endpoints", "miniapp", "access", "schedule"],
-  "commands": ["roe", "scope", "runs", "matrix", "finding", "logs", "agentkey"],
+  "features": ["d1", "cron", "callbacks", "endpoints", "miniapp", "access", "schedule", "ai"],
+  "commands": ["roe", "scope", "runs", "matrix", "finding", "compare", "fix", "logs", "agentkey"],
   "dataStored": [
     "Workers D1 ad_scope (allow-listed lab hosts, added_by — admin-only, deleted by /forget)",
     "Workers D1 ad_runs (run summary: verdict counts and Role x Endpoint verdict matrix, no bodies — admin-only, /forget and 30-day cleanup)",
