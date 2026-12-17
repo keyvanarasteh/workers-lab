@@ -128,6 +128,37 @@ test('ct-ip-reputation-monitor: quota is atomic and scoped by user and UTC day',
   await assert.rejects(() => consumeDailyIpQuota(mockDb, 42, '2026-12-16'), /quota exceeded/i);
 });
 
+test('ct-ip-reputation-monitor: an unavailable RDAP lookup refunds the reserved quota', async () => {
+  const bot = createBot([basics, ctModule]);
+  const { core, api } = fakeCore();
+  const statements: Array<{ sql: string; binds: unknown[] }> = [];
+  const mockDb = {
+    prepare(sql: string) {
+      return { bind(...binds: unknown[]) {
+        return {
+          async first() { return sql.includes('INSERT INTO ct_ip_quotas') ? { count: 1 } : null; },
+          async run() { statements.push({ sql, binds }); return { meta: { changes: 1 } }; },
+        };
+      } };
+    },
+  } as unknown as D1Database;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('{}', { status: 503 })) as typeof fetch;
+
+  try {
+    await handleMessage(bot.registry, fakeMessage('/ip 1.1.1.1'), {
+      ...core,
+      bot,
+      env: { ...core.env, DB: mockDb, CACHE: { get: async () => null, put: async () => {} } as unknown as KVNamespace },
+    });
+    assert.ok(statements.some((statement) => statement.sql.includes('count = MAX(0, count - 1)') && statement.binds[0] === 42));
+    assert.ok(!statements.some((statement) => statement.sql.includes('INSERT INTO ct_ip_lookups')));
+    assert.match(String(api.sent()[0]?.text ?? ''), /quota was refunded/i);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe', async () => {
   const rep = parseRdapResponse('1.1.1.1', 4, { name: 'APNIC-LABS', country: 'AU', handle: 'NET-1-1-1-0', startAddress: '1.1.1.0', endAddress: '1.1.1.255' });
   assert.equal(rep.verdict, 'unknown');

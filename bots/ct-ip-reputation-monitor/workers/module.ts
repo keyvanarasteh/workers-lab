@@ -45,6 +45,10 @@ export async function consumeDailyIpQuota(db: D1Database, userId: number, day = 
   return { used, remaining: Math.max(0, DAILY_IP_QUOTA - used) };
 }
 
+export async function refundDailyIpQuota(db: D1Database, userId: number, day: string): Promise<void> {
+  await db.prepare('UPDATE ct_ip_quotas SET count = MAX(0, count - 1) WHERE user_id = ? AND day_key = ?').bind(userId, day).run();
+}
+
 export async function syncDomainCt(
   c: { env: { DB: D1Database; TASKS?: Queue }; enqueue?: BotContext['enqueue'] },
   chatId: number,
@@ -220,7 +224,15 @@ export default defineModule({
       if (!rawIp) throw new UserError(c.t('ip_usage'));
 
       const { ip } = validatePublicIp(rawIp);
-      const quota = await consumeDailyIpQuota(c.env.DB, c.userId);
+      const quotaDay = utcDayKey();
+      const quota = await consumeDailyIpQuota(c.env.DB, c.userId, quotaDay);
+      const refundQuota = async () => {
+        try {
+          await refundDailyIpQuota(c.env.DB, c.userId!, quotaDay);
+        } catch (refundError) {
+          log('error', 'ct-ip-reputation-monitor quota refund failed', { userId: c.userId, error: String(refundError) });
+        }
+      };
 
       let report = await readCachedIp(c.env.CACHE, ip);
       let cached = true;
@@ -229,12 +241,14 @@ export default defineModule({
         try {
           report = await lookupPublicIpReputation(ip);
         } catch (err) {
-          await c.env.DB.prepare('UPDATE ct_ip_quotas SET count = MAX(0, count - 1) WHERE user_id = ? AND day_key = ?').bind(c.userId, utcDayKey()).run();
+          await refundQuota();
           throw err;
         }
-        if (report.org !== 'RDAP unavailable') {
-          await tryPutCache(c.env.CACHE, `${IP_CACHE_PREFIX}${ip}`, JSON.stringify(report), IP_CACHE_TTL_SEC);
+        if (report.org === 'RDAP unavailable') {
+          await refundQuota();
+          throw new UserError('RDAP is temporarily unavailable. Your lookup quota was refunded; please try again later.');
         }
+        await tryPutCache(c.env.CACHE, `${IP_CACHE_PREFIX}${ip}`, JSON.stringify(report), IP_CACHE_TTL_SEC);
       }
 
       await c.env.DB

@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, kv, onFetch, queued, reset, sent } from '../../../../workers-engine-tgcloud/testing/register.mjs';
 
-const { bot } = await import('../tgcloud/lib/config.js');
+const { bot, syncDomain } = await import('../tgcloud/lib/config.js');
 const { validatePublicIp } = await import('../tgcloud/lib/ct.js');
 const { ctDomains, ctIpLookups, ctIpQuotas, ctSubdomains } = await import('../tgcloud/schema.js');
 const { default: pollCt } = await import('../tgcloud/tasks/pollCt.js');
@@ -98,4 +98,39 @@ test('long root domains and subdomains use complete stored callback IDs', async 
   await bot.callbackQuery({ id: 'cb-long', from: { id: 42 }, message: { chat: { id: 42 } }, data: `ct:ack:${id}` });
   const row = await db.select().from(ctSubdomains).where((entry) => entry.id === id).get();
   assert.equal(row.status, 'acked');
+});
+
+test('concurrent CT scans enqueue only the alert from the insert that wins', async () => {
+  const chatId = 42;
+  const rootDomain = 'race.example.org';
+  await db.insert(ctDomains).values({ id: `${chatId}:${rootDomain}`, chatId, ownerId: chatId, rootDomain, createdAt: 1 }).run();
+  onFetch(() => [{ name_value: 'new.race.example.org', issuer_name: 'test' }]);
+
+  const originalInsert = db.insert;
+  const insertedIds = new Set();
+  db.insert = (table) => {
+    const builder = originalInsert(table);
+    if (table !== ctSubdomains) return builder;
+    return {
+      values(value) {
+        const insert = builder.values(value);
+        return {
+          run() {
+            if (insertedIds.has(value.id)) throw new Error('UNIQUE constraint failed: ct_subdomains.id');
+            insertedIds.add(value.id);
+            return insert.run();
+          },
+        };
+      },
+    };
+  };
+
+  try {
+    const results = await Promise.all([syncDomain(chatId, rootDomain), syncDomain(chatId, rootDomain)]);
+    assert.equal(results.reduce((sum, result) => sum + result.added.length, 0), 1);
+    assert.equal(queued.filter((task) => task.name === 'notifySubdomains').length, 1);
+    assert.equal(await db.$count(ctSubdomains, (row) => row.subdomain === 'new.race.example.org'), 1);
+  } finally {
+    db.insert = originalInsert;
+  }
 });
