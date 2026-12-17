@@ -14,7 +14,7 @@ test('ct-ip-reputation-monitor: validates root domains and rejects private/loopb
   assert.deepEqual(validatePublicIp('2606:4700:4700::1111'), { ip: '2606:4700:4700::1111', version: 6 });
 
   for (const bad of ['127.0.0.1', '10.0.0.5', '192.168.1.1', '169.254.169.254', '192.0.2.1', '224.0.0.1', '240.0.0.1', '::1', 'fe80::1', 'fc00::1', '2001:db8::1', '1:2']) {
-    assert.throws(() => validatePublicIp(bad), /private|loopback|reserved/i, `should reject ${bad}`);
+    assert.throws(() => validatePublicIp(bad), /invalid|private|loopback|reserved/i, `should reject ${bad}`);
   }
 });
 

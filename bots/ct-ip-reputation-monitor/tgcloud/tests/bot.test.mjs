@@ -38,9 +38,7 @@ test('non-admin /domain is refused; private /ip is refused; allow-listed CT poll
 
   onFetch((url) => {
     if (String(url).includes('crt.sh')) {
-      return [{ name_value: 'api.example.org
-<b>bad</b>.example.org
-evil.org', issuer_name: 'LetsEncrypt' }];
+      return [{ name_value: 'api.example.org\n<b>bad</b>.example.org\nevil.org', issuer_name: 'LetsEncrypt' }];
     }
     return { name: 'APNIC-LABS', country: 'AU', handle: 'NET-1-1-1-0' };
   });

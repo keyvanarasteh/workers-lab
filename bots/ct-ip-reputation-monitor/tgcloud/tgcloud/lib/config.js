@@ -12,11 +12,11 @@ export const DAILY_IP_QUOTA = 20;
 const nowSec = () => Math.floor(Date.now() / 1000);
 function stableSubdomainId(chatId, rootDomain, subdomain) {
   const input = `${chatId}:${rootDomain}:${subdomain}`;
-  let a = 2166136261, b = 2246822519, c = 3266489917, d = 668265263;
+  let a = 0x811c9dc5, b = 0x85ebca77, c = 0xc2b2ae3d, d = 0x27d4eb2f;
   for (let i = 0; i < input.length; i++) {
     const n = input.charCodeAt(i);
-    a = Math.imul(a ^ n, 16777619); b = Math.imul(b ^ n, 3266489917);
-    c = Math.imul(c ^ n, 2246822519); d = Math.imul(d ^ n, 668265263);
+    a = Math.imul(a ^ n, 0x01000193); b = Math.imul(b ^ n, 0xc2b2ae3d);
+    c = Math.imul(c ^ n, 0x85ebca77); d = Math.imul(d ^ n, 0x27d4eb2f);
   }
   return [a,b,c,d].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
 }
