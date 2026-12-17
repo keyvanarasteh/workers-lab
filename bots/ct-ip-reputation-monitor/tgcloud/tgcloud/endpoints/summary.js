@@ -5,12 +5,11 @@ import { requireAdmin } from '../lib/engine/admin.js';
 
 export default async function summary(_input, ctx) {
   const userId = ctx?.initData?.user?.id;
-  const chatId = ctx?.initData?.chat?.id ?? userId;
   if (!userId) return { error: 'Unauthorized' };
   await requireAdmin(userId);
 
-  const domains = await db.select().from(ctDomains).where(eq(ctDomains.chatId, chatId)).all();
-  const subdomains = await db.select().from(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).orderBy(desc(ctSubdomains.firstSeenAt)).limit(25).all();
+  const domains = await db.select().from(ctDomains).where(eq(ctDomains.ownerId, userId)).all();
+  const subdomains = await db.select().from(ctSubdomains).where(eq(ctSubdomains.ownerId, userId)).orderBy(desc(ctSubdomains.firstSeenAt)).limit(25).all();
   const lookups = await db.select().from(ctIpLookups).where(eq(ctIpLookups.userId, userId)).orderBy(desc(ctIpLookups.createdAt)).limit(15).all();
 
   return {

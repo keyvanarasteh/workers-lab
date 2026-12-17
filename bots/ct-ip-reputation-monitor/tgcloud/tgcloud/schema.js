@@ -3,6 +3,7 @@ import { table, integer, text } from 'sdk/db';
 export const ctDomains = table('ct_domains', {
   id: text('id').primaryKey(),
   chatId: integer('chat_id').notNull(),
+  ownerId: integer('owner_id').notNull(),
   rootDomain: text('root_domain').notNull(),
   createdAt: integer('created_at').notNull(),
 });
@@ -10,6 +11,7 @@ export const ctDomains = table('ct_domains', {
 export const ctSubdomains = table('ct_subdomains', {
   id: text('id').primaryKey(),
   chatId: integer('chat_id').notNull(),
+  ownerId: integer('owner_id').notNull(),
   rootDomain: text('root_domain').notNull(),
   subdomain: text('subdomain').notNull(),
   issuer: text('issuer').notNull(),

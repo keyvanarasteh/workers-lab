@@ -64,7 +64,7 @@ test('ct-ip-reputation-monitor: syncDomainCt diffs new subdomains and enqueues a
         bind(...binds: unknown[]) {
           return {
             async all() {
-              const added = binds.filter((_value, index) => index % 6 === 2).filter((sub) => {
+              const added = binds.filter((_value, index) => index % 7 === 3).filter((sub) => {
                 if (seen.has(String(sub))) return false;
                 seen.add(String(sub));
                 return true;
@@ -147,8 +147,10 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
   assert.ok(alertKeyboard.inline_keyboard[0]?.[0]?.callback_data.length <= 64);
 
   const statements: Array<{ sql: string; binds: unknown[] }> = [];
-  const rows = [
-    ...['ct_subdomains', 'ct_domains'].flatMap((table) => [{ table, ownerId: 42 }, { table, ownerId: 43 }]),
+  const rows: Array<{ table: string; ownerId: number; chatId?: number }> = [
+    ...['ct_subdomains', 'ct_domains'].flatMap((table) => [
+      { table, ownerId: 42, chatId: 42 }, { table, ownerId: 42, chatId: -10042 }, { table, ownerId: 43, chatId: -10043 },
+    ]),
     ...['ct_ip_quotas', 'ct_ip_lookups'].flatMap((table) => [{ table, ownerId: 42 }, { table, ownerId: 43 }]),
   ];
   const db = {
@@ -156,9 +158,10 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
       statements.push({ sql, binds });
       const table = /DELETE FROM (\w+)/.exec(sql)?.[1];
       if (table) {
-        const ownerColumn = table.startsWith('ct_ip_') ? 'userId' : 'chatId';
+        const ownerColumn = 'ownerId';
         for (let i = rows.length - 1; i >= 0; i--) {
-          if (rows[i]?.table === table && rows[i]?.ownerId === binds[0] && ownerColumn) rows.splice(i, 1);
+          const row = rows[i];
+          if (row?.table === table && (row[ownerColumn] === binds[0] || (binds.length > 1 && row.chatId !== undefined && row.chatId === binds[1]) || (!table.startsWith('ct_ip_') && row.chatId === binds[0]))) rows.splice(i, 1);
         }
       }
     } }; } }; },
@@ -170,5 +173,6 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
   }
   assert.ok(statements.every((s) => s.binds[0] === 42), 'forget must not delete another user\'s data');
   assert.equal(rows.filter((row) => row.ownerId === 42).length, 0, 'forget must delete the requesting user\'s rows');
+  assert.equal(rows.filter((row) => row.ownerId === 42).length, 0, 'forget must delete the requesting owner\'s private and group rows');
   assert.equal(rows.filter((row) => row.ownerId === 43).length, 4, 'forget must preserve another user\'s rows');
 });

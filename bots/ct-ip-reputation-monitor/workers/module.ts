@@ -52,15 +52,15 @@ export async function syncDomainCt(
 ): Promise<{ total: number; added: string[] }> {
   const entries = await fetchCtSubdomains(rootDomain, 40);
   if (!entries.length) return { total: 0, added: [] };
-  const root = await c.env.DB.prepare('SELECT id FROM ct_domains WHERE chat_id = ? AND root_domain = ?').bind(chatId, rootDomain).first<{ id: number }>();
+  const root = await c.env.DB.prepare('SELECT id, owner_user_id FROM ct_domains WHERE chat_id = ? AND root_domain = ?').bind(chatId, rootDomain).first<{ id: number; owner_user_id: number }>();
   const now = nowSec();
   const added: string[] = [];
   for (let offset = 0; offset < entries.length; offset += 10) {
     const batch = entries.slice(offset, offset + 10);
-    const values = batch.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
-    const binds = batch.flatMap((item) => [chatId, rootDomain, item.subdomain, item.issuer, 'new', now]);
+    const values = batch.map(() => '(?, ?, ?, ?, ?, ?, ?)').join(', ');
+    const binds = batch.flatMap((item) => [chatId, root?.owner_user_id ?? chatId, rootDomain, item.subdomain, item.issuer, 'new', now]);
     const inserted = await c.env.DB.prepare(
-      `INSERT OR IGNORE INTO ct_subdomains (chat_id, root_domain, subdomain, issuer, status, first_seen_at) VALUES ${values} RETURNING subdomain`,
+      `INSERT OR IGNORE INTO ct_subdomains (chat_id, owner_user_id, root_domain, subdomain, issuer, status, first_seen_at) VALUES ${values} RETURNING subdomain`,
     ).bind(...binds).all<{ subdomain: string }>();
     added.push(...inserted.results.map((row) => row.subdomain));
   }
@@ -115,12 +115,12 @@ const summaryEndpoint = defineEndpoint('summary', async (_input: Record<string, 
   }
   const chatId = (c as EndpointContext & { chatId?: number }).chatId ?? c.user.id;
   const { results: domains } = await c.env.DB
-    .prepare('SELECT root_domain, created_at FROM ct_domains WHERE chat_id = ? ORDER BY created_at DESC LIMIT 20')
-    .bind(chatId)
+    .prepare('SELECT root_domain, created_at FROM ct_domains WHERE owner_user_id = ? ORDER BY created_at DESC LIMIT 20')
+    .bind(c.user.id)
     .all();
   const { results: subdomains } = await c.env.DB
-    .prepare('SELECT id, root_domain, subdomain, status, first_seen_at FROM ct_subdomains WHERE chat_id = ? ORDER BY first_seen_at DESC LIMIT 25')
-    .bind(chatId)
+    .prepare('SELECT id, root_domain, subdomain, status, first_seen_at FROM ct_subdomains WHERE owner_user_id = ? ORDER BY first_seen_at DESC LIMIT 25')
+    .bind(c.user.id)
     .all();
   const { results: lookups } = await c.env.DB
     .prepare('SELECT ip, version, verdict, org, country, created_at FROM ct_ip_lookups WHERE user_id = ? ORDER BY created_at DESC LIMIT 15')
@@ -157,8 +157,8 @@ export default defineModule({
       if (action === 'add' && parts[1]) {
         const domain = normalizeRootDomain(parts[1]);
         await c.env.DB
-          .prepare('INSERT OR IGNORE INTO ct_domains (chat_id, root_domain, created_at) VALUES (?, ?, ?)')
-          .bind(c.chatId, domain, nowSec())
+          .prepare('INSERT OR IGNORE INTO ct_domains (chat_id, owner_user_id, root_domain, created_at) VALUES (?, ?, ?, ?)')
+          .bind(c.chatId, c.userId, domain, nowSec())
           .run();
         return c.reply(c.t('domain_added', { domain: escapeHtml(domain) }));
       }
@@ -315,8 +315,8 @@ export default defineModule({
   },
   async forget(db, userId) {
     await db.batch([
-      db.prepare('DELETE FROM ct_subdomains WHERE chat_id = ?').bind(userId),
-      db.prepare('DELETE FROM ct_domains WHERE chat_id = ?').bind(userId),
+      db.prepare('DELETE FROM ct_subdomains WHERE owner_user_id = ? OR chat_id = ?').bind(userId, userId),
+      db.prepare('DELETE FROM ct_domains WHERE owner_user_id = ? OR chat_id = ?').bind(userId, userId),
       db.prepare('DELETE FROM ct_ip_quotas WHERE user_id = ?').bind(userId),
       db.prepare('DELETE FROM ct_ip_lookups WHERE user_id = ?').bind(userId),
     ]);

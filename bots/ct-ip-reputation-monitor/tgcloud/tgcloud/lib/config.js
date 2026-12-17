@@ -23,7 +23,9 @@ function stableSubdomainId(chatId, rootDomain, subdomain) {
 
 
 export async function wipeUser(chatId) {
+  await db.delete(ctSubdomains).where(eq(ctSubdomains.ownerId, chatId)).run();
   await db.delete(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).run();
+  await db.delete(ctDomains).where(eq(ctDomains.ownerId, chatId)).run();
   await db.delete(ctDomains).where(eq(ctDomains.chatId, chatId)).run();
   await db.delete(ctIpLookups).where(eq(ctIpLookups.userId, chatId)).run();
   await db.delete(ctIpQuotas).where(eq(ctIpQuotas.userId, chatId)).run();
@@ -36,6 +38,8 @@ export async function syncDomain(chatId, rootDomain) {
   if (!res.ok) return { total: 0, added: [] };
   const payload = await res.json();
   const entries = parseCrtShEntries(payload, rootDomain, 40);
+  const domain = await db.select().from(ctDomains).where(eq(ctDomains.id, `${chatId}:${rootDomain}`)).get();
+  if (!domain) return { total: entries.length, added: [] };
   const existing = await db.select().from(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).all();
   const seen = new Set(existing.filter((e) => e.rootDomain === rootDomain).map((e) => e.subdomain));
   const added = [];
@@ -46,7 +50,7 @@ export async function syncDomain(chatId, rootDomain) {
     if (seen.has(item.subdomain)) continue;
     const id = stableSubdomainId(chatId, rootDomain, item.subdomain);
     try {
-      await db.insert(ctSubdomains).values({ id, chatId, rootDomain, subdomain: item.subdomain, issuer: item.issuer, status: 'new', firstSeenAt: now }).run();
+      await db.insert(ctSubdomains).values({ id, chatId, ownerId: domain.ownerId, rootDomain, subdomain: item.subdomain, issuer: item.issuer, status: 'new', firstSeenAt: now }).run();
       seen.add(item.subdomain);
       added.push(item.subdomain);
       addedIds.push(id);
@@ -79,7 +83,7 @@ export const commands = {
         const domain = normalizeRootDomain(parts[1]);
         if (!domain) throw new UserError('Invalid or private root domain.');
         const id = `${chatId}:${domain}`;
-        await db.insert(ctDomains).values({ id, chatId, rootDomain: domain, createdAt: nowSec() })
+        await db.insert(ctDomains).values({ id, chatId, ownerId: userId, rootDomain: domain, createdAt: nowSec() })
           .onConflictDoUpdate({ target: ctDomains.id, set: { rootDomain: domain } })
           .run();
         return reply(`Added allow-listed root domain: <code>${escapeHtml(domain)}</code>`);

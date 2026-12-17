@@ -58,10 +58,12 @@ test('non-admin /domain is refused; private /ip is refused; allow-listed CT poll
   await db.insert(ctSubdomains).values({ id: 'other-subdomain', chatId: 43, rootDomain: 'other.org', subdomain: 'api.other.org', issuer: 'test', status: 'new', firstSeenAt: 1 }).run();
   await db.insert(ctIpLookups).values({ id: 'other-lookup', userId: 43, ip: '8.8.8.8', version: 4, verdict: 'unknown', org: 'test', country: 'US', createdAt: 1 }).run();
   await db.insert(ctIpQuotas).values({ id: '43:2026-12-17', userId: 43, dayKey: '2026-12-17', count: 1 }).run();
+  await db.insert(ctDomains).values({ id: '-10042:group.example', chatId: -10042, ownerId: 42, rootDomain: 'group.example', createdAt: 1 }).run();
+  await db.insert(ctSubdomains).values({ id: 'group-subdomain', chatId: -10042, ownerId: 42, rootDomain: 'group.example', subdomain: 'api.group.example', issuer: 'test', status: 'new', firstSeenAt: 1 }).run();
 
   const dash = await summary({}, { initData: { user: { id: 42 } } });
-  assert.equal(dash.domains.length, 1);
-  assert.equal(dash.subdomains.length, 1);
+  assert.equal(dash.domains.length, 2, 'dashboard includes the user-owned group domain');
+  assert.equal(dash.subdomains.length, 2, 'dashboard includes the user-owned group subdomain');
   assert.equal(dash.lookups.length, 1);
 
   // /forget deletes all user rows
@@ -76,6 +78,8 @@ test('non-admin /domain is refused; private /ip is refused; allow-listed CT poll
   assert.equal(await db.$count(ctSubdomains, (row) => row.chatId === 43), 1);
   assert.equal(await db.$count(ctIpLookups, (row) => row.userId === 43), 1);
   assert.equal(await db.$count(ctIpQuotas, (row) => row.userId === 43), 1);
+  assert.equal(await db.$count(ctDomains, (row) => row.ownerId === 42), 0, 'forget removes the user-owned group domain');
+  assert.equal(await db.$count(ctSubdomains, (row) => row.ownerId === 42), 0, 'forget removes the user-owned group subdomain');
 });
 
 test('long root domains and subdomains use complete stored callback IDs', async () => {
