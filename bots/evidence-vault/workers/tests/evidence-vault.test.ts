@@ -196,6 +196,19 @@ test('evidence-vault: custody moves only when the named recipient accepts', asyn
   assert.deepEqual(decided, ['refused_not_recipient', 'accepted']);
 });
 
+test('evidence-vault: two accepts of one transfer move custody once (atomic claim)', async () => {
+  const s = setup();
+  await ready(s);
+  await s.say(`/seal acme web.lab.acme.test ${SHA} creds screenshot`);
+  const id = s.rows<{ id: string }>('SELECT id FROM ev_items')[0]!.id;
+  await s.say(`/transfer ${id} ${OTHER_ADMIN}`);
+  const tid = s.rows<{ id: string }>('SELECT id FROM ev_transfers')[0]!.id;
+  await Promise.all([s.click(`ev:ok:${tid}`, OTHER_ADMIN), s.click(`ev:ok:${tid}`, OTHER_ADMIN)]);
+  assert.equal(s.rows('SELECT * FROM ev_custody').length, 2);
+  const decided = s.rows<{ outcome: string }>('SELECT outcome FROM ev_audit WHERE action = ?', 'transfer_decide').map((r) => r.outcome);
+  assert.deepEqual(decided.sort(), ['accepted', 'refused_stale']);
+});
+
 test('evidence-vault: reviewer links are signed, expire, and are used up after three opens', async () => {
   const s = setup();
   await ready(s);
@@ -210,12 +223,22 @@ test('evidence-vault: reviewer links are signed, expire, and are used up after t
   assert.equal(forged.status, 403);
   const first = await open();
   assert.equal(first.status, 200);
-  assert.equal(((await first.json()) as { custody: { intact: boolean } }).custody.intact, true);
+  assert.equal(first.headers.get('x-content-type-options'), 'nosniff');
+  const body = (await first.json()) as { custody: { intact: boolean }; holder?: number };
+  assert.equal(body.custody.intact, true);
+  assert.equal(body.holder, undefined); // the outside reviewer gets no Telegram ids
   assert.equal((await open()).status, 200);
   assert.equal((await open()).status, 200);
   assert.equal((await open()).status, 410);
   const outcomes = s.rows<{ outcome: string }>('SELECT outcome FROM ev_audit WHERE action = ?', 'review_link').map((r) => r.outcome);
   assert.deepEqual(outcomes, ['refused_bad_signature', 'opened', 'opened', 'opened', 'refused_used_up']);
+
+  // A flood of forged links is refused without per-link rows, and its audit rows are capped.
+  for (let i = 0; i < 25; i++) assert.equal((await open(i.toString(16).padStart(18, '0'), exp, sig)).status, 403);
+  const forgedRows = s.rows('SELECT * FROM ev_audit WHERE outcome = ?', 'refused_bad_signature').length;
+  assert.equal(forgedRows, 10);
+  const perLink = s.rows("SELECT * FROM counters WHERE key LIKE 'ev:link:%' AND key NOT IN ('ev:link:badsig', ?)", `ev:link:${link}`);
+  assert.equal(perLink.length, 0);
 });
 
 test('evidence-vault: without VAULT_LINK_SECRET links are off and the route refuses', async () => {

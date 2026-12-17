@@ -248,6 +248,11 @@ export async function decideTransfer(userId, tid, accept, reply) {
     await writeAudit(userId, 'transfer_decide', 'refused_not_recipient', t.evidenceId);
     return reply('Only the recipient can approve this transfer.');
   }
+  // Claim the request on the atomic cache.incr: of two concurrent presses only the first one goes on.
+  if (!(await rateLimit(`ev:tx:${t.id}`, 1, TRANSFER_TTL_SEC))) {
+    await writeAudit(userId, 'transfer_decide', 'refused_stale', t.evidenceId);
+    return reply('This transfer request is no longer valid.');
+  }
   await db.delete(transfers).where(eq(transfers.id, t.id)).run();
   if (!accept) {
     await writeAudit(userId, 'transfer_decide', 'rejected', t.evidenceId);

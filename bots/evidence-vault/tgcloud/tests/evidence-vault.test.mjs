@@ -123,6 +123,17 @@ test('custody moves only when the recipient accepts', async () => {
   assert.match(last(), /Only the current holder/);
 });
 
+test('two accepts of one transfer move custody once', async () => {
+  await ready();
+  await say(`/seal acme web.lab.acme.test ${SHA} creds screenshot`);
+  const [item] = await db.select().from(items).all();
+  await say(`/transfer ${item.id} ${OTHER}`);
+  const [t] = await db.select().from(transfers).all();
+  await Promise.all([click(`ev:ok:${t.id}`, OTHER), click(`ev:ok:${t.id}`, OTHER)]);
+  assert.equal(await db.$count(custody), 2);
+  assert.equal((await db.select().from(items).all())[0].holder, OTHER);
+});
+
 test('Mini App endpoint answers admins only', async () => {
   await ready();
   await say(`/seal acme web.lab.acme.test ${SHA} report`);

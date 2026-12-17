@@ -374,18 +374,25 @@ export async function decideTransfer(c: AppContext, tid: string, accept: boolean
     await audit(db, actor, 'transfer_decide', 'refused_not_recipient', t.evidence_id);
     return c.answer(c.t('ev_transfer_only_recipient'), { show_alert: true });
   }
-  await db.prepare('DELETE FROM ev_transfers WHERE id = ?').bind(t.id).run();
+  // Claim the request atomically: of two concurrent presses only one gets the row back.
+  const claimed = await db.prepare('DELETE FROM ev_transfers WHERE id = ? RETURNING id').bind(t.id).first();
+  if (!claimed) {
+    await audit(db, actor, 'transfer_decide', 'refused_stale', t.evidence_id);
+    return c.answer(c.t('ev_transfer_gone'), { show_alert: true });
+  }
   if (!accept) {
     await audit(db, actor, 'transfer_decide', 'rejected', t.evidence_id);
     await c.answer();
     return c.edit(c.t('ev_transfer_rejected'));
   }
   const item = await getItem(db, t.evidence_id);
-  if (item.holder !== t.from_user) {
+  // Compare-and-set: custody moves only if the sender still holds the evidence at this instant.
+  const moved = await db.prepare('UPDATE ev_items SET holder = ? WHERE id = ? AND holder = ? RETURNING id')
+    .bind(t.to_user, item.id, t.from_user).first();
+  if (!moved) {
     await audit(db, actor, 'transfer_decide', 'refused_stale', item.id);
     return c.answer(c.t('ev_transfer_gone'), { show_alert: true });
   }
-  await db.prepare('UPDATE ev_items SET holder = ? WHERE id = ?').bind(t.to_user, item.id).run();
   await appendLink(db, item, 'transferred', actor, t.to_user);
   await audit(db, actor, 'transfer_decide', 'accepted', item.id, item.target);
   await c.answer();
@@ -428,7 +435,15 @@ const auditLog = vaultOnly('audit_log', async (c, cmd) => {
 
 // ── reviewer link route ─────────────────────────────────────────────────────────────────────────────────────
 
-const noStore = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' };
+const noStore = {
+  'cache-control': 'no-store',
+  'referrer-policy': 'no-referrer',
+  'x-robots-tag': 'noindex',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; sandbox",
+};
+/** Refused forgeries are audited, but at most this many a minute, so random links cannot flood D1. */
+const BAD_SIG_AUDITS_PER_MIN = 10;
 const reply = (status: number, body: unknown) => Response.json(body, { status, headers: noStore });
 
 /** GET /m/evidence-vault/r/:link/:exp/:sig — signed, expiring, use-counted; ?download=1 returns the file. */
@@ -437,11 +452,15 @@ export async function reviewRoute(req: Request, env: Env, _ctx: unknown, p: Reco
   const exp = Number(p.exp);
   const sig = p.sig ?? '';
   if (!/^[0-9a-f]{18}$/.test(link) || !Number.isSafeInteger(exp) || !/^[0-9a-f]{64}$/.test(sig)) return reply(400, { error: 'bad link' });
-  if (!(await rateLimit(env.DB, `ev:link:${link}`, 10, 60))) return reply(429, { error: 'slow down' });
+  // The signature is checked first and costs no database write: forged or random links never create
+  // per-link rows. Their audit rows go through one shared, capped counter.
   if (!(await verifyLinkSig(envOf<VaultEnv>({ env }).VAULT_LINK_SECRET, link, exp, sig))) {
-    await audit(env.DB, 0, 'review_link', 'refused_bad_signature');
+    if (await rateLimit(env.DB, 'ev:link:badsig', BAD_SIG_AUDITS_PER_MIN, 60)) {
+      await audit(env.DB, 0, 'review_link', 'refused_bad_signature');
+    }
     return reply(403, { error: 'invalid signature' });
   }
+  if (!(await rateLimit(env.DB, `ev:link:${link}`, 10, 60))) return reply(429, { error: 'slow down' });
   if (exp < nowSec()) {
     await audit(env.DB, 0, 'review_link', 'refused_expired');
     return reply(410, { error: 'expired' });
@@ -470,7 +489,8 @@ export async function reviewRoute(req: Request, env: Env, _ctx: unknown, p: Reco
   }
   return reply(200, {
     id: v.item.id, engagement: v.item.code, target: v.item.target, label: v.item.label, sha256: v.item.sha256,
-    size: v.item.size, holder: v.item.holder, sealedAt: v.item.created_at,
+    // No holder id: the reviewer is outside the team and does not need anyone's Telegram id.
+    size: v.item.size, sealedAt: v.item.created_at,
     custody: { links: v.links, intact: v.brokenAt === -1 }, content: v.content, usesLeft: LINK_MAX_USES - used.uses,
   });
 }
@@ -524,6 +544,10 @@ export default defineModule({
       if (!isGlobalAdmin(c)) {
         await audit(c.env.DB, c.userId ?? 0, 'verify_custody', 'refused_not_admin');
         return c.answer(c.t('admins_only'), { show_alert: true });
+      }
+      if (!(await rateLimit(c.env.DB, `ev:${c.userId ?? 0}`, RATE_LIMIT, RATE_WINDOW_SEC))) {
+        await audit(c.env.DB, c.userId ?? 0, 'verify_custody', 'refused_rate_limited');
+        return c.answer(c.t('ev_rate_limited'), { show_alert: true });
       }
       await c.answer();
       return runVerify(c, rest);
