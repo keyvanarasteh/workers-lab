@@ -244,8 +244,11 @@ export const mcp: Handler<Env> = async (req, rawEnv) => {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) {
         return rpcError(id, -32602, 'Tool arguments must be an object.');
       }
+      // An unknown tool is a protocol error; a known tool that cannot do its job answers with isError
+      // (MCP spec), so the agent sees the reason as a tool result.
+      if (!TOOLS.some((t) => t.name === p.name)) return rpcError(id, -32602, `Unknown tool: ${p.name}`);
       const out = await callTool(env.DB, admin, p.name, args as Record<string, unknown>);
-      if (!out.ok) return rpcError(id, -32602, out.message);
+      if (!out.ok) return rpcResult(id, { content: [{ type: 'text', text: out.message }], isError: true });
       return rpcResult(id, toolResult(out.payload));
     }
     default:

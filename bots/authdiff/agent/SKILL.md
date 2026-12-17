@@ -17,7 +17,7 @@ Use this skill when checking an API you own (such as OWASP Juice Shop in `os-lab
 
 ## 2. MCP Tools (`POST /m/authdiff/mcp`)
 
-Configure AuthDiff as a read-only Streamable HTTP MCP server using your per-admin Bearer key from `/agentkey` in your environment (`AUTHDIFF_AGENT_KEY`):
+Configure AuthDiff as a read-only Streamable HTTP MCP server. The Bearer key is your **per-admin** key that the bot's `/agentkey` command shows (the same value the local agent reads from `AUTHDIFF_AGENT_KEY` on your machine). It is **not** the Worker's master `AUTHDIFF_AGENT_KEY` secret: never ask for, read or paste that one. Keep the key in an environment variable, never in a file you commit.
 
 - `authdiff_check_scope(url)` — Fail-closed allow-list verification (writes an audit row, performs zero network calls).
 - `authdiff_list_runs(limit?)` — Lists your recent authorization runs with high/medium/enforced counts.

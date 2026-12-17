@@ -196,8 +196,29 @@ test('mcp: authdiff_list_runs and authdiff_get_findings isolate runs by authenti
     ctx,
     {},
   );
-  const isolatedBody = (await isolatedRes.json()) as { error?: { code: number } };
-  assert.equal(isolatedBody.error?.code, -32602);
+  const isolatedBody = (await isolatedRes.json()) as { result?: { isError?: boolean; content: { text: string }[] } };
+  assert.equal(isolatedBody.result?.isError, true);
+  assert.equal(isolatedBody.result?.content[0]?.text, 'Run not found.');
+  assert.ok(!JSON.stringify(isolatedBody).includes('BOLA_CONFIRMED'), 'no finding leaks to another admin');
+
+  // A bad argument is a tool error too; an unknown tool is a protocol error
+  const badArg = await mcp(
+    rpcReq({ jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'authdiff_list_runs', arguments: { limit: 99 } } }, { authorization: `Bearer ${adminKey}` }),
+    env,
+    ctx,
+    {},
+  );
+  const badArgBody = (await badArg.json()) as { result?: { isError?: boolean } };
+  assert.equal(badArgBody.result?.isError, true);
+
+  const unknown = await mcp(
+    rpcReq({ jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'authdiff_fetch_target', arguments: {} } }, { authorization: `Bearer ${adminKey}` }),
+    env,
+    ctx,
+    {},
+  );
+  const unknownBody = (await unknown.json()) as { error?: { code: number } };
+  assert.equal(unknownBody.error?.code, -32602);
 });
 
 test('adminPage: closed (404) without ACCESS_ADMIN_AUD, verifies Access JWT + email allow-list, escapes HTML', async () => {

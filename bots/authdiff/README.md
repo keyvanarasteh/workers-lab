@@ -120,7 +120,7 @@ node authdiff-agent.mjs --config lab.config.json --send          # run, sign, se
 
 ### MCP Server (`POST /m/authdiff/mcp`)
 
-Stateless Streamable HTTP MCP server for AI coding/pentest agents (`GET`/`DELETE` → `405`, browser `Origin` → `403`, authenticated with the admin's derived Bearer key from `/agentkey`, rate-limited at 60 req/min). Read-only tools:
+Stateless Streamable HTTP MCP server for AI coding/pentest agents (`GET`/`DELETE` → `405`, browser `Origin` → `403`, authenticated with the admin's derived Bearer key from `/agentkey`, rate-limited at 60 req/min). The key in the client config is that per-admin key — the same value the local agent reads from `AUTHDIFF_AGENT_KEY` on your machine — never the Worker's master `AUTHDIFF_AGENT_KEY` secret. A failed tool call (bad argument, unknown run) comes back as a tool result with `isError: true`; protocol problems get JSON-RPC errors. Read-only tools:
 
 - `authdiff_check_scope(url)` — fail-closed check against `ad_scope` before touching any URL (writes an audit row, performs zero network calls).
 - `authdiff_list_runs(limit?)` — lists the authenticated admin's recent runs (metadata and counts only).
@@ -189,6 +189,16 @@ npx tgcloud run tasks/setup '{ adminIds: [YOUR_TELEGRAM_ID], appUrl: "https://ap
 npx tgcloud status
 ```
 
+While on the `@BotFather` Serverless waitlist, run the `tgcloud` half against a separate test bot with the
+repository's local Telegram runner (see
+[knowledge/06-tgcloud.md](../../knowledge/06-tgcloud.md#bekleme-listesindeyken-yerel-telegram-testi)). Create
+git-ignored `bots/authdiff/tgcloud/.dev.vars.local` with `BOT_TOKEN`, `TEST_USER_ID` and `LOCAL_ADMIN=0` (nobody is
+admin, to show the refusal; `LOCAL_ADMIN=1` for the admin commands), then from the repo root:
+
+```bash
+npm run dev:tgcloud -- authdiff
+```
+
 Offline verification for `tgcloud` (against `workers-engine-tgcloud/testing` fakes):
 
 ```bash
@@ -209,11 +219,11 @@ node --test bots/authdiff/tgcloud/tests/*.test.mjs
   HMAC-signed ingest.
 - The Workers Mini App upload is capped at 16 KB by the engine; bigger batches use the signed route.
 - `wrangler.jsonc` keeps `CACHE` (KV) and `TASKS` (Queue) bindings because `@workers-lab/engine` declares them as required `Env` bindings; AuthDiff's own code writes nothing per request to KV.
-- Telegram Serverless access is on the waitlist for me: the tgcloud half is complete with tests and will be
-  deployed as soon as access is granted.
+- Telegram Serverless access is on the waitlist for me: the tgcloud half is complete with tests, runs on the
+  local Telegram runner (see Run & deploy), and will be deployed as soon as access is granted.
 
 ## Proof video
 
-Link: _to be added_ (3–5 min: live Workers bot + Mini App, empty-scope and out-of-scope refusal, Juice Shop BOLA/BFLA heatmap + Markdown report export, Cloudflare logs, and `tgcloud status` / offline tests).
+Link: _to be added_ (3–5 min: live Workers bot + Mini App, empty-scope and out-of-scope refusal, Juice Shop BOLA/BFLA heatmap + Markdown report export, Cloudflare logs, and the `tgcloud` half on the local Telegram runner).
 
-- **Telegram Serverless (`tgcloud`) access status:** The `bots/authdiff/tgcloud/` implementation, Mini App, and unit tests are complete and pass `npm run validate` and `node --test bots/authdiff/tgcloud/tests/*.test.mjs` against `workers-engine-tgcloud/testing` fakes. Because the author's Telegram account is on the `@BotFather` Serverless waitlist, the proof video documents `tgcloud status` and offline `tgcloud` test execution alongside the live Cloudflare Workers bot.
+- **Telegram Serverless (`tgcloud`) access status:** The `bots/authdiff/tgcloud/` implementation, Mini App, and unit tests are complete and pass `npm run validate` and `node --test bots/authdiff/tgcloud/tests/*.test.mjs` against `workers-engine-tgcloud/testing` fakes. Because the author's Telegram account is on the `@BotFather` Serverless waitlist, live testing uses the repository's waitlist runner (`npm run dev:tgcloud -- authdiff` with a dedicated test bot and git-ignored `.dev.vars.local`) as documented in [knowledge/06-tgcloud.md](../../knowledge/06-tgcloud.md#bekleme-listesindeyken-yerel-telegram-testi). Instead of `tgcloud status`, the proof video shows the BotFather waitlist screenshot (personal info hidden), one allowed flow and one refused request (an admin command under `LOCAL_ADMIN=0`) on the local runner. The `tgcloud` Mini App does not run locally; its endpoints are verified by unit tests.
