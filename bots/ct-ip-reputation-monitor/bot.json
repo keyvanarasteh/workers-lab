@@ -1,0 +1,38 @@
+{
+  "id": "WRK-05",
+  "slug": "ct-ip-reputation-monitor",
+  "name": "CT Subdomain & IP Reputation Monitor",
+  "course": "BGT207",
+  "author": {
+    "name": "Mevlit Kaan Öztürk",
+    "github": "kkaanozturk"
+  },
+  "summary": "Attack surface monitor polling public Certificate Transparency logs for allow-listed root domains with D1/KV subdomain diffing, Queue alerts, and quota-enforced public IPv4/IPv6 reputation lookups.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "cron",
+    "kv",
+    "d1",
+    "queues",
+    "callbacks",
+    "endpoints",
+    "miniapp"
+  ],
+  "commands": [
+    "domain",
+    "scan",
+    "subdomains",
+    "ip",
+    "quota"
+  ],
+  "dataStored": [
+    "ct_domains table (chat_id, root_domain, created_at) — cleared by /forget",
+    "ct_subdomains table (chat_id, root_domain, subdomain, issuer, status, first_seen_at) — cleared by /forget",
+    "ct_ip_quotas table (user_id, day_key, count) — daily per-user IP lookup quota, cleared by /forget and cleanup",
+    "ct_ip_lookups table (user_id, ip, version, verdict, org, country, created_at) — cleared by /forget and 7d cleanup",
+    "CACHE KV keys ct:ip:<ip> (6h TTL public IP reputation cache)"
+  ]
+}
