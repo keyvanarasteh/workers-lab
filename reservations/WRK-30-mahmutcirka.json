@@ -1,0 +1,10 @@
+{
+  "id": "WRK-30",
+  "name": "Mahmut Çirka",
+  "github": "mahmutcirka",
+  "course": "BGT207",
+  "slug": "origin-shield",
+  "note": "Origin Shield — edge-to-origin trust, passive cloaking audit, Cloudflare CIDR drift watch & firewall bypass guard. Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/99",
+  "status": "pr-open",
+  "date": "2026-12-15"
+}

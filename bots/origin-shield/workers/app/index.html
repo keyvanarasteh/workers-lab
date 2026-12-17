@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="tg-bot" content="">
+  <meta name="tg-bot-id" content="">
+  <title>Origin Shield Console</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">BGT207 · WRK-30</p>
+        <h1>Origin Shield</h1>
+        <p class="sub">Edge-to-Origin Trust, Cloaking &amp; Firewall Bypass Console</p>
+      </div>
+      <span id="badge" class="pill">Connecting…</span>
+    </header>
+
+    <section class="grid" id="metrics">
+      <div class="card stat"><span class="k">Allow-Listed</span><strong id="m-domains">0</strong></div>
+      <div class="card stat"><span class="k">CF IPv4 / IPv6</span><strong id="m-cidrs">—</strong></div>
+      <div class="card stat"><span class="k">CIDR Digest</span><strong id="m-sha">—</strong></div>
+    </section>
+
+    <section class="card">
+      <h2>1. Authorized Allow-List (Fail-Closed)</h2>
+      <div class="row">
+        <input id="domain-input" type="text" placeholder="app.example.com" autocomplete="off">
+        <button id="btn-add">Add</button>
+        <button id="btn-audit" class="primary">Passive Audit</button>
+      </div>
+      <div id="domain-list" class="list"></div>
+      <pre id="audit-out" class="output hidden"></pre>
+    </section>
+
+    <section class="card">
+      <h2>2. Origin Firewall Generator (Cloudflare-Only + mTLS)</h2>
+      <div class="row">
+        <select id="fw-format">
+          <option value="ufw">UFW</option>
+          <option value="nftables">nftables</option>
+          <option value="nginx">Nginx Real-IP + mTLS</option>
+        </select>
+        <input id="gen-domain" type="text" placeholder="allow-listed domain">
+        <button id="btn-gen" class="primary">Generate</button>
+      </div>
+      <pre id="gen-out" class="output hidden"></pre>
+    </section>
+
+    <section class="card">
+      <h2>3. Firewall Bypass Linter (Offline)</h2>
+      <textarea id="lint-input" rows="5" placeholder="Paste UFW, nftables, or Nginx rules (e.g. ufw allow 443/tcp)"></textarea>
+      <div class="row">
+        <button id="btn-lint" class="primary">Analyze Rules</button>
+      </div>
+      <pre id="lint-out" class="output hidden"></pre>
+    </section>
+
+    <section class="card">
+      <h2>4. Recent Audits &amp; Audit Log</h2>
+      <div id="log-list" class="list"></div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
