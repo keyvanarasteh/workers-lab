@@ -54,6 +54,11 @@ test('non-admin /domain is refused; private /ip is refused; allow-listed CT poll
   await bot.message(msg('/ip 1.1.1.1', 42));
   assert.equal(await db.$count(ctIpLookups), 1);
 
+  await db.insert(ctDomains).values({ id: '43:other.org', chatId: 43, rootDomain: 'other.org', createdAt: 1 }).run();
+  await db.insert(ctSubdomains).values({ id: 'other-subdomain', chatId: 43, rootDomain: 'other.org', subdomain: 'api.other.org', issuer: 'test', status: 'new', firstSeenAt: 1 }).run();
+  await db.insert(ctIpLookups).values({ id: 'other-lookup', userId: 43, ip: '8.8.8.8', version: 4, verdict: 'unknown', org: 'test', country: 'US', createdAt: 1 }).run();
+  await db.insert(ctIpQuotas).values({ id: '43:2026-12-17', userId: 43, dayKey: '2026-12-17', count: 1 }).run();
+
   const dash = await summary({}, { initData: { user: { id: 42 } } });
   assert.equal(dash.domains.length, 1);
   assert.equal(dash.subdomains.length, 1);
@@ -63,8 +68,12 @@ test('non-admin /domain is refused; private /ip is refused; allow-listed CT poll
   await bot.message(msg('/forget', 42));
   const forgetBtn = sent()[sent().length - 1].reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data;
   await bot.callbackQuery({ id: 'cb1', from: { id: 42 }, message: { chat: { id: 42 } }, data: forgetBtn });
-  assert.equal(await db.$count(ctDomains), 0);
-  assert.equal(await db.$count(ctSubdomains), 0);
-  assert.equal(await db.$count(ctIpLookups), 0);
-  assert.equal(await db.$count(ctIpQuotas), 0);
+  assert.equal(await db.$count(ctDomains, (row) => row.chatId === 42), 0);
+  assert.equal(await db.$count(ctSubdomains, (row) => row.chatId === 42), 0);
+  assert.equal(await db.$count(ctIpLookups, (row) => row.userId === 42), 0);
+  assert.equal(await db.$count(ctIpQuotas, (row) => row.userId === 42), 0);
+  assert.equal(await db.$count(ctDomains, (row) => row.chatId === 43), 1);
+  assert.equal(await db.$count(ctSubdomains, (row) => row.chatId === 43), 1);
+  assert.equal(await db.$count(ctIpLookups, (row) => row.userId === 43), 1);
+  assert.equal(await db.$count(ctIpQuotas, (row) => row.userId === 43), 1);
 });

@@ -133,8 +133,21 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
   assert.match(String(sent[0]?.text ?? ''), /&lt;b&gt;x&lt;\/b&gt;\.example\.org/);
 
   const statements: Array<{ sql: string; binds: unknown[] }> = [];
+  const rows = [
+    ...['ct_subdomains', 'ct_domains'].flatMap((table) => [{ table, ownerId: 42 }, { table, ownerId: 43 }]),
+    ...['ct_ip_quotas', 'ct_ip_lookups'].flatMap((table) => [{ table, ownerId: 42 }, { table, ownerId: 43 }]),
+  ];
   const db = {
-    prepare(sql: string) { return { bind(...binds: unknown[]) { return { async run() { statements.push({ sql, binds }); } }; } }; },
+    prepare(sql: string) { return { bind(...binds: unknown[]) { return { async run() {
+      statements.push({ sql, binds });
+      const table = /DELETE FROM (\w+)/.exec(sql)?.[1];
+      if (table) {
+        const ownerColumn = table.startsWith('ct_ip_') ? 'userId' : 'chatId';
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (rows[i]?.table === table && rows[i]?.ownerId === binds[0] && ownerColumn) rows.splice(i, 1);
+        }
+      }
+    } }; } }; },
     async batch(items: Array<{ run: () => Promise<void> }>) { await Promise.all(items.map((item) => item.run())); },
   };
   await ctModule.forget?.(db as unknown as D1Database, 42);
@@ -142,4 +155,6 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
     assert.ok(statements.some((s) => s.sql.includes(`DELETE FROM ${tbl}`) && s.binds[0] === 42), `missing forget for ${tbl}`);
   }
   assert.ok(statements.every((s) => s.binds[0] === 42), 'forget must not delete another user\'s data');
+  assert.equal(rows.filter((row) => row.ownerId === 42).length, 0, 'forget must delete the requesting user\'s rows');
+  assert.equal(rows.filter((row) => row.ownerId === 43).length, 4, 'forget must preserve another user\'s rows');
 });
