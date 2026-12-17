@@ -15,7 +15,8 @@ import { rateLimit } from './engine/ratelimit.js';
 import { UserError } from './engine/validate.js';
 import { sha256 } from './sha256.js';
 import {
-  inScope, newId, nextLink, now, parseCode, parseLabel, parseScopeEntry, parseSha256, parseTarget, verifyChain,
+  CHAIN_META, chainSeal, matchScope, newId, nextLink, now, parseCode, parseLabel, parseScopeEntry, parseSha256, parseTarget,
+  verifyChain,
 } from './vault.js';
 
 const RATE_LIMIT = 20;
@@ -31,6 +32,19 @@ export async function writeAudit(actor, action, outcome, evidenceId = null, targ
   auditSeq = (auditSeq + 1) % 1_000_000;
   const id = `${String(Date.now()).padStart(13, '0')}-${String(auditSeq).padStart(6, '0')}-${newId(6)}`;
   await db.insert(audit).values({ id, actor, action, evidenceId, target, outcome, at: now() }).run();
+}
+
+/** A refusal already written to the audit log, so the command wrapper does not log it a second time. */
+export class AuditedRefusal extends UserError {}
+
+/** Malformed input (bad digest, label, id...) is refused with a UserError: that refusal is audited too. */
+async function auditRefusals(userId, action, run) {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof UserError && !(e instanceof AuditedRefusal)) await writeAudit(userId, action, 'refused_invalid');
+    throw e;
+  }
 }
 
 /** Admins only, rate limited; both refusals are audited (pentest rule 5). */
@@ -49,7 +63,7 @@ const vault = (action, description, run) => ({
   description,
   run: async (ctx) => {
     await guard(ctx.userId, action);
-    return run(ctx);
+    return auditRefusals(ctx.userId, action, () => run(ctx));
   },
 });
 
@@ -64,13 +78,20 @@ export async function scopeOf(code) {
   return rows.map((r) => r.target);
 }
 
-/** Scope first: an empty scope or a target outside it is refused and audited with the target. */
+/**
+ * Scope first: a missing engagement, an empty scope or a target outside it is refused and audited with the
+ * target. Returns the scope entry that allowed the target.
+ */
 export async function checkScope(userId, code, target, action) {
-  await requireEngagement(code);
+  if (!(await db.select().from(engagements).where(eq(engagements.code, code)).get())) {
+    await writeAudit(userId, action, 'refused_no_engagement', null, target);
+    throw new AuditedRefusal(`No such engagement: ${code}`);
+  }
   const entries = await scopeOf(code);
-  if (inScope(target, entries)) return;
+  const entry = matchScope(target, entries);
+  if (entry) return entry;
   await writeAudit(userId, action, entries.length ? 'refused_out_of_scope' : 'refused_empty_scope', null, target);
-  throw new UserError(entries.length
+  throw new AuditedRefusal(entries.length
     ? `⛔ Refused: ${target} is not in the ${code} scope. The attempt was written to the audit log.`
     : `⛔ Refused: the ${code} scope is empty. Add authorized targets with /scope_add first.`);
 }
@@ -86,41 +107,60 @@ const chainOf = (id) => db.select().from(custody).where(eq(custody.evidenceId, i
 
 async function appendLink(item, action, actor, holder) {
   const links = await chainOf(item.id);
-  const link = nextLink(links.at(-1) ?? null, item.id, action, actor, holder, now(), item.sha256);
+  const link = nextLink(links.at(-1) ?? null, item.id, action, actor, holder, now(), chainSeal(item));
   await db.insert(custody).values(link).run();
   return link;
 }
 
-export async function seal(userId, { code, target, label, digest }) {
-  await checkScope(userId, code, target, 'seal');
-  const item = { id: newId(), code, target, label, sha256: digest, holder: userId, createdBy: userId, createdAt: now() };
+const scopeKey = (code, target) => `${code}|${target}`;
+
+/**
+ * The platform's db has no transactions, so the writes are ordered to fail safe: the genesis link first (alone
+ * it is invisible), then the item, then the audit row. The scope entry that allowed the target is read again
+ * after the item is written: if a concurrent /scope_remove took it away, the seal is undone and refused.
+ */
+export async function seal(userId, { code, target, label, digest, action = 'seal' }) {
+  const entry = await checkScope(userId, code, target, action);
+  const item = { id: newId(), code, target, label, sha256: digest, holder: userId, createdBy: userId, createdAt: now(), chainV: CHAIN_META };
+  const link = nextLink(null, item.id, 'sealed', userId, userId, item.createdAt, chainSeal(item));
+  await db.insert(custody).values(link).run();
   await db.insert(items).values(item).run();
-  await appendLink(item, 'sealed', userId, userId);
-  await writeAudit(userId, 'seal', 'ok', item.id, target);
-  return item;
+  if (!(await db.select().from(scope).where(eq(scope.key, scopeKey(code, entry))).get())) {
+    await db.delete(items).where(eq(items.id, item.id)).run();
+    await db.delete(custody).where(eq(custody.evidenceId, item.id)).run();
+    await writeAudit(userId, action, 'refused_scope_changed', null, target);
+    throw new AuditedRefusal(`⛔ Refused: the scope of ${target} changed meanwhile. The attempt was written to the audit log.`);
+  }
+  await writeAudit(userId, action, 'ok', item.id, target);
+  return { ...item, head: link.hash };
 }
 
+/** The chain head goes to the admin's chat: an anchor outside the database to compare /verify_custody with. */
 const sealedText = (item) =>
-  `🔒 Sealed <code>${item.id}</code>\nTarget: <code>${escapeHtml(item.target)}</code>\nSHA-256: <code>${item.sha256}</code>\nChain: #1 sealed`;
+  `🔒 Sealed <code>${item.id}</code>\nTarget: <code>${escapeHtml(item.target)}</code>\nSHA-256: <code>${item.sha256}</code>\nChain: #1 sealed · head <code>${item.head.slice(0, 16)}</code>`;
 
 /** Re-walks the chain; a 64-hex argument is compared as a digest, other text is hashed first. */
 export async function verify(userId, id, claim) {
   const item = await getItem(id);
   const links = await chainOf(item.id);
-  const brokenAt = verifyChain(links, item.sha256);
+  const brokenAt = verifyChain(links, chainSeal(item));
+  // the holder on the item must be the holder the last link recorded
+  const holderOk = links.at(-1)?.holder === item.holder;
   let content = 'unchecked';
   if (claim) {
     const digest = /^[0-9a-fA-F]{64}$/.test(claim) ? claim.toLowerCase() : sha256(claim);
     content = digest === item.sha256 ? 'ok' : 'bad';
   }
-  const ok = brokenAt === -1 && content !== 'bad';
+  const ok = brokenAt === -1 && holderOk && content !== 'bad';
   await writeAudit(userId, 'verify_custody', ok ? 'intact' : 'tampered', item.id, item.target);
+  const chain = brokenAt !== -1 ? `❌ broken at link ${brokenAt + 1}` : holderOk ? '✅ intact' : '❌ holder does not match the chain (the record was edited)';
   const text = [
     `<b>Chain of custody: ${item.id}</b>`,
     `Target: <code>${escapeHtml(item.target)}</code> · Label: ${escapeHtml(item.label)}`,
     `Holder: <code>${item.holder}</code> · Links: ${links.length}`,
-    `Chain: ${brokenAt === -1 ? '✅ intact' : `❌ broken at link ${brokenAt + 1}`}`,
+    `Chain: ${chain}`,
     `Content: ${{ ok: '✅ SHA-256 matches', bad: '❌ SHA-256 MISMATCH (tampered)', unchecked: '⚪ not checked (give a SHA-256 or the note text)' }[content]}`,
+    ...(links.length ? [`Chain head: <code>${links.at(-1).hash.slice(0, 16)}</code> (compare with the one the bot sent you)`] : []),
   ].join('\n');
   if (!ok) await tasks.enqueue('alert', { text: `🚨 <b>Evidence Vault</b>\n${text}` });
   return { ok, text };
@@ -183,12 +223,14 @@ export const commands = {
     if (!rawCode || !rawTarget || !rest.length) return reply('Usage: /note &lt;code&gt; &lt;target&gt; &lt;text&gt;');
     const text = rest.join(' ');
     if (text.length > 2000) throw new UserError('Note: at most 2000 characters.');
-    const item = await seal(userId, { code: parseCode(rawCode), target: parseTarget(rawTarget), digest: sha256(text), label: 'text note (digest only)' });
+    const item = await seal(userId, { code: parseCode(rawCode), target: parseTarget(rawTarget), digest: sha256(text), label: 'text note (digest only)', action: 'note' });
     return reply(`${sealedText(item)}\nThe note text itself was not stored.`);
   }),
 
-  evidence: vault('evidence', 'List the latest evidence', async ({ reply }) => {
-    const rows = await db.select().from(items).orderBy(desc(items.createdAt)).limit(10).all();
+  evidence: vault('evidence', 'List the latest evidence: /evidence [code]', async ({ args, reply }) => {
+    const [rawCode] = words(args);
+    const q = db.select().from(items);
+    const rows = await (rawCode ? q.where(eq(items.code, parseCode(rawCode))) : q).orderBy(desc(items.createdAt)).limit(10).all();
     if (!rows.length) return reply('No sealed evidence yet.');
     const lines = rows.map((i) => `• <code>${i.id}</code> ${escapeHtml(i.code)} · <code>${escapeHtml(i.target)}</code> · ${escapeHtml(i.label)}`);
     return reply(`<b>Latest evidence</b>\n\n${lines.join('\n')}`, {
@@ -217,10 +259,17 @@ export const commands = {
     }
     const t = { id: newId(), evidenceId: item.id, fromUser: userId, toUser: to, expiresAt: now() + TRANSFER_TTL_SEC };
     await db.insert(transfers).values(t).run();
+    try {
+      await send(to, `📦 <b>Custody transfer</b>\n<code>${userId}</code> wants to hand you <code>${item.id}</code> (${escapeHtml(item.label)}). Do you accept?`, {
+        reply_markup: inlineKeyboard([[{ text: 'Accept', data: `ev:ok:${t.id}` }, { text: 'Reject', data: `ev:no:${t.id}` }]]),
+      });
+    } catch {
+      // The recipient would have no buttons: cancel the request instead of telling the sender it was sent.
+      await db.delete(transfers).where(eq(transfers.id, t.id)).run();
+      await writeAudit(userId, 'transfer_request', 'refused_recipient_unreachable', item.id, item.target);
+      return reply(`⛔ Could not message <code>${to}</code> (they may not have started the bot). The request was cancelled; try again after they open the bot with /start.`);
+    }
     await writeAudit(userId, 'transfer_request', 'pending', item.id, item.target);
-    await send(to, `📦 <b>Custody transfer</b>\n<code>${userId}</code> wants to hand you <code>${item.id}</code> (${escapeHtml(item.label)}). Do you accept?`, {
-      reply_markup: inlineKeyboard([[{ text: 'Accept', data: `ev:ok:${t.id}` }, { text: 'Reject', data: `ev:no:${t.id}` }]]),
-    }).catch(() => null);
     return reply(`Transfer request sent to <code>${to}</code> (valid 24 h). Custody does not change until they accept.`);
   }),
 
@@ -263,10 +312,12 @@ export async function decideTransfer(userId, tid, accept, reply) {
     await writeAudit(userId, 'transfer_decide', 'refused_stale', item.id);
     return reply('This transfer request is no longer valid.');
   }
+  // No transactions here: the link is written first, then the holder. If the run stops in between, the holder
+  // no longer matches the last link and /verify_custody reports it, instead of a silent, unrecorded move.
+  const link = await appendLink(item, 'transferred', userId, t.toUser);
   await db.insert(items).values({ ...item, holder: t.toUser }).onConflictDoUpdate({ target: items.id, set: { holder: t.toUser } }).run();
-  await appendLink(item, 'transferred', userId, t.toUser);
   await writeAudit(userId, 'transfer_decide', 'accepted', item.id, item.target);
-  const done = `✅ <code>${item.id}</code> is now held by <code>${t.toUser}</code>. A new link was added to the chain.`;
+  const done = `✅ <code>${item.id}</code> is now held by <code>${t.toUser}</code>. A new link was added to the chain (head <code>${link.hash.slice(0, 16)}</code>).`;
   await send(t.fromUser, done).catch(() => null);
   return reply(done);
 }
@@ -284,24 +335,38 @@ const safely = (fn) => async (ctx) => {
 const callbacks = {
   'ev:v:': safely(async ({ userId, rest, reply }) => {
     await guard(userId, 'verify_custody');
-    return reply((await verify(userId, rest)).text);
+    return auditRefusals(userId, 'verify_custody', async () => reply((await verify(userId, rest)).text));
   }),
   'ev:ok:': safely(({ userId, rest, reply }) => decideTransfer(userId, rest, true, reply)),
   'ev:no:': safely(({ userId, rest, reply }) => decideTransfer(userId, rest, false, reply)),
 };
 
-/** /forget: everything this user sealed, its chain and links, their scope entries, engagements and audit rows. */
+/**
+ * /forget: everything this user sealed, its chain and transfers, their scope entries and audit rows. Engagements
+ * they opened go with ALL their scope rows (a re-created code starts empty), unless a teammate's evidence still
+ * uses them: those stay for the team, with the creator id cleared.
+ *
+ * The platform has no transactions, so every step is idempotent and ordered so that sending /forget again
+ * finishes an interrupted run: an item is deleted only after its chain and transfers, so it is found again.
+ */
 export async function forgetVault(userId) {
   const mine = await db.select().from(items).where(eq(items.createdBy, userId)).all();
   for (const i of mine) {
     await db.delete(custody).where(eq(custody.evidenceId, i.id)).run();
     await db.delete(transfers).where(eq(transfers.evidenceId, i.id)).run();
+    await db.delete(items).where(eq(items.id, i.id)).run();
   }
-  await db.delete(items).where(eq(items.createdBy, userId)).run();
   await db.delete(transfers).where(eq(transfers.fromUser, userId)).run();
   await db.delete(transfers).where(eq(transfers.toUser, userId)).run();
   await db.delete(scope).where(eq(scope.addedBy, userId)).run();
-  await db.delete(engagements).where(eq(engagements.createdBy, userId)).run();
+  for (const e of await db.select().from(engagements).where(eq(engagements.createdBy, userId)).all()) {
+    if (await db.select().from(items).where(eq(items.code, e.code)).get()) {
+      await db.insert(engagements).values(e).onConflictDoUpdate({ target: engagements.code, set: { createdBy: 0 } }).run();
+      continue;
+    }
+    await db.delete(scope).where(eq(scope.code, e.code)).run();
+    await db.delete(engagements).where(eq(engagements.code, e.code)).run();
+  }
   await db.delete(audit).where(eq(audit.actor, userId)).run();
 }
 

@@ -27,6 +27,8 @@ export const items = table('ev_items', {
   holder: integer('holder').notNull(),
   createdBy: integer('created_by').notNull(),
   createdAt: integer('created_at').notNull(),
+  // 2 = the chain also binds engagement, target and label; rows without it are legacy (1)
+  chainV: integer('chain_v'),
 });
 
 export const custody = table('ev_custody', {

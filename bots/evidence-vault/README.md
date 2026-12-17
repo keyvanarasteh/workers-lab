@@ -57,7 +57,7 @@ Every command is **admin only** (`ADMIN_CHAT_IDS` on Workers, `kv admin:ids` on 
 | `/transfer <id> <user_id>` | ✅ | ✅ | Holder asks; only the named recipient can **Accept** (four-eyes). |
 | `/share <id> [minutes]` | ✅ | — | Signed reviewer link: 5–60 min, at most 3 opens. |
 | `/audit_log [id]` | ✅ | ✅ | The last 15 audit rows (who, what, target, outcome, when). |
-| `/privacy`, `/forget` | ✅ | ✅ | From the engines. `/forget` deletes everything this admin stored. |
+| `/privacy`, `/forget` | ✅ | ✅ | From the engines. `/forget` deletes everything this admin stored. `/cancel` (engine) stops a pending `/upload`. |
 
 ## Rules of Engagement (MYO062)
 
@@ -90,27 +90,36 @@ See `dataStored` in [`bot.json`](bot.json). In short:
 
 - **Workers D1:** engagements, scope entries, evidence metadata (id, target label, label, SHA-256, size, holder), custody
   links, transfer requests (24 h), reviewer links (≤ 60 min), audit log. All carry Telegram user ids, never names.
+- **Workers D1 (short-lived):** `ev_forgets` (admin id + time, 1 day) and `ev_purge` (random blob ids of forgotten
+  files until the nightly KV delete).
 - **Workers KV:** uploaded evidence bytes `ev:blob:<id>`, one write per upload, expiring with the retention period.
   A refused KV write (daily quota) is caught: the digest is still sealed, and the admin is told.
 - **tgcloud:** the same tables in `schema.js`, but **digests only**. No file bytes and no note texts are stored.
   Admin ids are in `kv admin:ids`, and rate-limit counters are in `cache` for 10 minutes.
 
-`/forget` deletes every item the admin sealed (with its chain, transfers and links), their scope entries,
-engagements and audit rows. Because the chain of custody is only as permanent as the retention period, export an
+`/forget` deletes every item the admin sealed (with its chain, transfers and links), their scope entries and audit
+rows, and every engagement they opened with all of its scope (a re-created code starts empty). An engagement a
+teammate's evidence still uses stays for the team, with the creator id cleared. On Workers the forget runs as one
+atomic batch; uploaded bytes are queued in `ev_purge` and deleted from KV by the next nightly run (no row or route
+reaches them after the forget), and a one-day tombstone (`ev_forgets`) stops an upload already in flight from
+writing afterwards. tgcloud has no transactions: each step is idempotent, so sending `/forget` again finishes an
+interrupted run. Because the chain of custody is only as permanent as the retention period, export an
 `/audit_log` and the reviewer JSON before the engagement closes.
 
 ## Threat model
 
 | Threat | Control |
 |---|---|
-| Someone edits a digest or a custody row in the database | Each link is `SHA-256(prev_hash ∣ id ∣ seq ∣ action ∣ actor ∣ holder ∣ at ∣ sealed digest)`. `/verify_custody` re-walks from the genesis and reports the first broken link. |
-| The stored file is swapped | Verification recomputes the SHA-256 of the KV bytes and compares it with the sealed digest. A mismatch alerts all admins through the queue. |
+| Someone edits a digest, the item's target / label / engagement, its holder or a custody row in the database | Each link binds `prev_hash ∣ id ∣ seq ∣ action ∣ actor ∣ holder ∣ at ∣ sealed digest ∣ engagement ∣ target ∣ label`; the holder on the item must equal the last link's holder. `/verify_custody` re-walks from the genesis and reports the first broken link. |
+| Someone with database write access recomputes a whole forged chain | Workers: every link is an HMAC-SHA256 under `VAULT_LINK_SECRET` (`custody∣` domain, separate from the `review∣` links), which a database writer does not hold. tgcloud has no secrets, so each seal and transfer reply carries the chain head: an anchor outside the database to compare with. Rows sealed before this change verify as legacy and say they are not keyed. |
+| The stored file is swapped or deleted | Verification always recomputes the SHA-256 of the KV bytes (a claimed digest is checked in addition, never instead). A mismatch alerts all admins through the queue, or directly if the queue refuses. A reviewer link that finds tampering alerts the admins and withholds the file (409). |
+| Race and partial writes | On Workers, the item, its genesis link and the audit row are one atomic D1 batch, written only while the matched scope entry still exists; a transfer's holder compare-and-set, link and audit row are one batch too. tgcloud orders its writes so a stop is visible (holder ≠ last link) and re-checks the scope entry after writing. A failed seal deletes the KV bytes it just stored. |
 | Evidence attached to an unauthorized target | Scope allow-list, fail closed. CIDRs wider than `/8` are rejected. `*.domain` does not match the apex or look-alikes (`evil-lab.acme.test`). |
-| Non-admin reads or writes evidence | Every command, callback, the Mini App endpoint (`initData` user) and transfer approval checks the admin list. Refusals are audited. |
+| Non-admin reads or writes evidence | Every command, callback, the Mini App endpoint (`initData` user) and transfer approval checks the admin list. Refusals are audited, and so are unknown engagements and malformed input (`refused_no_engagement`, `refused_invalid`). |
 | Custody taken without consent | Only the holder can start a transfer, and only the named admin recipient can accept. Requests expire in 24 h. A stale request (holder changed) is refused. Double presses race safely: the request is claimed atomically (`DELETE … RETURNING` on Workers, `cache.incr` on tgcloud) and custody moves with a compare-and-set on the holder. |
 | Reviewer link forged, replayed or leaked | HMAC-SHA256 over `link id ∣ expiry` with `VAULT_LINK_SECRET`, constant-time compare, checked before any database write. Forged links share one capped audit counter (10 rows a minute), so random links cannot flood D1. Expiry ≤ 60 min. Atomic `uses < max_uses` update (3 opens). Rate limit per valid link. `no-store`, `no-referrer`, `noindex`, `nosniff`, a sandboxing CSP. The reviewer sees no Telegram ids. No secret means links are off. |
 | HTML injection in labels, targets, ids | Every user value goes through `escapeHtml`; ids and codes are format-checked. |
-| Flooding / quota exhaustion | 20 vault actions per 10 min per admin (D1 `counters` / `cache.incr`). Uploads ≤ 5 MB. One KV write per upload. No polling. |
+| Flooding / quota exhaustion | 20 vault actions per 10 min per admin (D1 `counters` / `cache.incr`), the 🔎 button included. The nightly cleanup sweeps the vault's own counter rows. Uploads ≤ 5 MB. One KV write per upload. No polling. |
 | Webhook spoofing, duplicate updates | Engine: secret-token check and update de-duplication on Workers; platform-verified updates on tgcloud. |
 
 ## Run & deploy
@@ -177,6 +186,9 @@ screen.
 - Workers stores files up to 5 MB in KV (no R2, which needs a payment method on the free plan). Larger evidence is
   sealed by digest with `/seal`.
 - tgcloud keeps digests only. The platform documents no WebCrypto, so the chain uses a bundled SHA-256.
-- Scope on tgcloud supports host names, `*.domain`, IPv4 and IPv4 CIDRs. IPv6 matches exactly only.
+- Scope supports host names, `*.domain`, IPv4 and IPv6 addresses and CIDRs on both halves (tgcloud stores IPv6 in its
+  canonical RFC 5952 form).
+- The tgcloud schema API declares no indexes; its tables stay small (admins only, 90-day retention). Workers has an
+  index on `created_at` for the latest-evidence lists.
 - Four-eyes transfers need at least two admins. With one admin, a transfer is refused by design.
 - The chain proves integrity inside the vault, not the time a file was created on the tester's machine.

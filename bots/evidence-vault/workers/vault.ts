@@ -57,19 +57,20 @@ export function parseTarget(raw: string | undefined): string {
  * Fail closed: an empty scope matches nothing. A host matches itself, or `*.domain` for any sub-domain
  * (not the apex). An IP matches itself or a CIDR that contains it.
  */
-export function inScope(target: string, scope: readonly string[]): boolean {
-  if (!scope.length) return false;
+export function matchScope(target: string, scope: readonly string[]): string | null {
   const ip = parseIp(target);
   for (const entry of scope) {
     if (ip) {
-      if (entry === target || (entry.includes('/') && inCidr(target, entry))) return true;
+      if (entry === target || (entry.includes('/') && inCidr(target, entry))) return entry;
       continue;
     }
-    if (entry === target) return true;
-    if (entry.startsWith('*.') && target.endsWith(entry.slice(1))) return true;
+    if (entry === target) return entry;
+    if (entry.startsWith('*.') && target.endsWith(entry.slice(1))) return entry;
   }
-  return false;
+  return null;
 }
+
+export const inScope = (target: string, scope: readonly string[]): boolean => matchScope(target, scope) !== null;
 
 export async function sha256Bytes(data: ArrayBuffer | Uint8Array): Promise<string> {
   return hex(await crypto.subtle.digest('SHA-256', data));
@@ -89,23 +90,40 @@ export interface CustodyLink {
 
 export const GENESIS = '0'.repeat(64);
 
-export function linkHash(l: Omit<CustodyLink, 'hash'>, sealedDigest: string): Promise<string> {
-  return sha256Hex([l.prev_hash, l.evidence_id, l.seq, l.action, l.actor, l.holder, l.at, sealedDigest].join('|'));
+/**
+ * What every link of one item's chain is bound to.
+ * - v1 (legacy, before the review fixes): the sealed digest only.
+ * - v2: the digest and the item's engagement, target and label, so editing them breaks the chain.
+ * - v3: as v2, but each link is an HMAC under VAULT_LINK_SECRET ("custody|" domain), so someone who can write
+ *   the database but does not hold the secret cannot recompute a forged chain.
+ */
+export interface ChainSeal { v: number; sha256: string; code: string; target: string; label: string; key?: string }
+
+export const CHAIN_LEGACY = 1;
+export const CHAIN_META = 2;
+export const CHAIN_KEYED = 3;
+
+export async function linkHash(l: Omit<CustodyLink, 'hash'>, s: ChainSeal): Promise<string> {
+  const base = [l.prev_hash, l.evidence_id, l.seq, l.action, l.actor, l.holder, l.at, s.sha256];
+  if (s.v === CHAIN_LEGACY) return sha256Hex(base.join('|'));
+  const payload = [...base, s.code, s.target, s.label].join('|');
+  if (s.v === CHAIN_KEYED) return s.key ? hex(await hmacSha256(s.key, `custody|${payload}`)) : '';
+  return sha256Hex(payload);
 }
 
 export async function nextLink(
-  prev: CustodyLink | null, evidenceId: string, action: string, actor: number, holder: number, at: number, sealedDigest: string,
+  prev: CustodyLink | null, evidenceId: string, action: string, actor: number, holder: number, at: number, seal: ChainSeal,
 ): Promise<CustodyLink> {
   const base = { evidence_id: evidenceId, seq: (prev?.seq ?? 0) + 1, action, actor, holder, at, prev_hash: prev?.hash ?? GENESIS };
-  return { ...base, hash: await linkHash(base, sealedDigest) };
+  return { ...base, hash: await linkHash(base, seal) };
 }
 
 /** Walks the chain from the genesis: the index of the first broken link, or -1 when the chain is intact. */
-export async function verifyChain(links: readonly CustodyLink[], sealedDigest: string): Promise<number> {
+export async function verifyChain(links: readonly CustodyLink[], seal: ChainSeal): Promise<number> {
   let prev = GENESIS;
   for (const [i, l] of links.entries()) {
     if (l.seq !== i + 1 || l.prev_hash !== prev) return i;
-    if (l.hash !== (await linkHash(l, sealedDigest))) return i;
+    if (l.hash !== (await linkHash(l, seal))) return i;
     prev = l.hash;
   }
   return links.length ? -1 : 0;

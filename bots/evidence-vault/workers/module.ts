@@ -8,14 +8,14 @@
  */
 import {
   clearConversation, defineEndpoint, defineModule, envOf, escapeHtml, HttpError, isGlobalAdmin, list, log, nowSec,
-  rateLimit, setConversation, UserError,
+  rateLimit, setConversation, sha256Hex, UserError,
   type AppContext, type BotContext, type CommandHandler, type ConversationState, type EndpointContext, type Env, type Message,
-  type ParsedCommand, type TaskContext,
+  type ParsedCommand, type TaskContext, type TaskMessage,
 } from '@workers-lab/engine';
 import { en, tr } from './locales';
 import {
-  inScope, newId, nextLink, parseCode, parseLabel, parseScopeEntry, parseSha256, parseTarget, sha256Bytes,
-  signLink, verifyChain, verifyLinkSig, type CustodyLink,
+  CHAIN_KEYED, CHAIN_META, matchScope, newId, nextLink, parseCode, parseLabel, parseScopeEntry, parseSha256, parseTarget,
+  sha256Bytes, signLink, verifyChain, verifyLinkSig, type ChainSeal, type CustodyLink,
 } from './vault';
 
 export interface VaultEnv {
@@ -44,7 +44,19 @@ export interface Item {
   holder: number;
   created_by: number;
   created_at: number;
+  /** how the custody chain is bound: 1 legacy, 2 with item metadata, 3 keyed (see ChainSeal) */
+  chain_v: number;
 }
+
+/** A refusal already written to the audit log, so the command guard does not log it a second time. */
+export class AuditedRefusal extends UserError {}
+
+const linkKey = (env: Env) => envOf<VaultEnv>({ env }).VAULT_LINK_SECRET || undefined;
+
+/** What this item's chain links are bound to; the key never leaves the Worker's secrets. */
+export const chainSeal = (env: Env, item: Item): ChainSeal => ({
+  v: item.chain_v ?? 1, sha256: item.sha256, code: item.code, target: item.target, label: item.label, key: linkKey(env),
+});
 
 export const retentionSec = (env: Env) => {
   const days = Number(envOf<VaultEnv>({ env }).RETENTION_DAYS ?? 90);
@@ -61,7 +73,7 @@ export async function audit(
     .bind(actor, action, evidenceId, target, outcome, nowSec()).run();
 }
 
-async function requireEngagement(db: D1Database, code: string): Promise<void> {
+export async function requireEngagement(db: D1Database, code: string): Promise<void> {
   const row = await db.prepare('SELECT code FROM ev_engagements WHERE code = ?').bind(code).first();
   if (!row) throw new UserError(`No such engagement: ${code}`);
 }
@@ -85,44 +97,77 @@ export async function chainOf(db: D1Database, id: string): Promise<CustodyLink[]
   return results;
 }
 
-async function appendLink(db: D1Database, item: Item, action: string, actor: number, holder: number): Promise<CustodyLink> {
-  const links = await chainOf(db, item.id);
-  const link = await nextLink(links.at(-1) ?? null, item.id, action, actor, holder, nowSec(), item.sha256);
-  await db.prepare(
-    'INSERT INTO ev_custody (evidence_id, seq, action, actor, holder, at, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).bind(link.evidence_id, link.seq, link.action, link.actor, link.holder, link.at, link.prev_hash, link.hash).run();
-  return link;
-}
+/** INSERT of one custody link that only happens when `guard` (SQL) holds: used inside atomic batches. */
+const insertLinkWhere = (db: D1Database, l: CustodyLink, guard: string, ...guardBinds: unknown[]) => db.prepare(
+  `INSERT INTO ev_custody (evidence_id, seq, action, actor, holder, at, prev_hash, hash) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
+).bind(l.evidence_id, l.seq, l.action, l.actor, l.holder, l.at, l.prev_hash, l.hash, ...guardBinds);
+
+/** Same for an audit row. */
+const auditWhere = (
+  db: D1Database, actor: number, action: string, outcome: string, evidenceId: string, target: string, guard: string, ...guardBinds: unknown[]
+) => db.prepare(`INSERT INTO ev_audit (actor, action, evidence_id, target, outcome, at) SELECT ?, ?, ?, ?, ?, ? WHERE ${guard}`)
+  .bind(actor, action, evidenceId, target, outcome, nowSec(), ...guardBinds);
 
 /**
- * Scope first: the engagement must exist and the target must be inside its allow-list. A refusal is audited
- * with the target, then shown to the admin.
+ * Scope first: the engagement must exist and the target must be inside its allow-list. Every refusal is audited
+ * with the target, then shown to the admin. Returns the scope entry that allowed the target: the seal is later
+ * written only while that very entry still exists.
  */
-export async function checkScope(c: AppContext, code: string, target: string, action: string): Promise<void> {
+export async function checkScope(c: AppContext, code: string, target: string, action: string): Promise<string> {
   const db = c.env.DB;
-  await requireEngagement(db, code);
+  const actor = c.userId ?? 0;
+  if (!(await db.prepare('SELECT code FROM ev_engagements WHERE code = ?').bind(code).first())) {
+    await audit(db, actor, action, 'refused_no_engagement', null, target);
+    throw new AuditedRefusal(`No such engagement: ${code}`);
+  }
   const scope = await scopeOf(db, code);
-  if (inScope(target, scope)) return;
+  const entry = matchScope(target, scope);
+  if (entry) return entry;
   const outcome = scope.length ? 'refused_out_of_scope' : 'refused_empty_scope';
-  await audit(db, c.userId ?? 0, action, outcome, null, target);
-  throw new UserError(scope.length
+  await audit(db, actor, action, outcome, null, target);
+  throw new AuditedRefusal(scope.length
     ? c.t('ev_refused_out_of_scope', { target: escapeHtml(target), code })
     : c.t('ev_refused_empty_scope', { code }));
 }
 
-interface SealInput { code: string; target: string; label: string; sha256: string; size: number | null; hasBlob: boolean; id?: string }
+interface SealInput {
+  code: string; target: string; label: string; sha256: string; size: number | null; hasBlob: boolean; id?: string;
+  /** the scope entry checkScope matched */
+  scopeEntry: string;
+  /** when the operation started: a /forget by this user after that moment cancels it */
+  startedAt: number;
+  action: string;
+}
 
+/**
+ * One atomic D1 batch: the item, its genesis link and the audit row are written together or not at all. The
+ * item is written only if the scope entry that allowed it still exists (a concurrent /scope_remove wins) and the
+ * user has not used /forget since the operation started (an upload in flight cannot bring data back).
+ */
 export async function sealEvidence(c: AppContext, s: SealInput): Promise<Item> {
   const actor = c.userId ?? 0;
+  const db = c.env.DB;
   const item: Item = {
     id: s.id ?? newId(), code: s.code, target: s.target, label: s.label, sha256: s.sha256, size: s.size,
-    has_blob: s.hasBlob ? 1 : 0, holder: actor, created_by: actor, created_at: nowSec(),
+    has_blob: s.hasBlob ? 1 : 0, holder: actor, created_by: actor, created_at: nowSec(), chain_v: linkKey(c.env) ? CHAIN_KEYED : CHAIN_META,
   };
-  await c.env.DB.prepare(
-    'INSERT INTO ev_items (id, code, target, label, sha256, size, has_blob, holder, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).bind(item.id, item.code, item.target, item.label, item.sha256, item.size, item.has_blob, item.holder, item.created_by, item.created_at).run();
-  await appendLink(c.env.DB, item, 'sealed', actor, actor);
-  await audit(c.env.DB, actor, 'seal', 'ok', item.id, item.target);
+  const genesis = await nextLink(null, item.id, 'sealed', actor, actor, item.created_at, chainSeal(c.env, item));
+  const itemExists = 'EXISTS (SELECT 1 FROM ev_items WHERE id = ?)';
+  const res = await db.batch([
+    db.prepare(
+      `INSERT INTO ev_items (id, code, target, label, sha256, size, has_blob, holder, created_by, created_at, chain_v)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM ev_scope WHERE code = ? AND target = ?)
+         AND NOT EXISTS (SELECT 1 FROM ev_forgets WHERE user_id = ? AND at >= ?)`,
+    ).bind(item.id, item.code, item.target, item.label, item.sha256, item.size, item.has_blob, item.holder, item.created_by, item.created_at,
+      item.chain_v, item.code, s.scopeEntry, actor, s.startedAt),
+    insertLinkWhere(db, genesis, itemExists, item.id),
+    auditWhere(db, actor, s.action, 'ok', item.id, item.target, itemExists, item.id),
+  ]);
+  if (!res[0]!.meta.changes) {
+    await audit(db, actor, s.action, 'refused_scope_changed', null, item.target);
+    throw new AuditedRefusal(c.t('ev_refused_scope_changed', { target: escapeHtml(item.target) }));
+  }
   return item;
 }
 
@@ -141,47 +186,94 @@ export function vaultOnly(action: string, fn: CommandHandler): CommandHandler {
       await audit(c.env.DB, actor, action, 'refused_rate_limited');
       return c.reply(c.t('ev_rate_limited'));
     }
-    return fn(c, cmd);
+    return auditRefusals(c, action, () => fn(c, cmd));
   };
+}
+
+/** Malformed input (bad digest, label, id...) is refused with a UserError: that refusal is audited too. */
+async function auditRefusals<T>(c: AppContext, action: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof UserError && !(e instanceof AuditedRefusal)) await audit(c.env.DB, c.userId ?? 0, action, 'refused_invalid');
+    throw e;
+  }
 }
 
 // ── verification ────────────────────────────────────────────────────────────────────────────────────────────
 
 export type ContentStatus = 'ok' | 'bad' | 'unchecked' | 'missing';
 
-export interface Verdict { item: Item; links: number; brokenAt: number; content: ContentStatus }
+export interface Verdict {
+  item: Item; links: number; brokenAt: number; content: ContentStatus;
+  /** the holder on the item is the holder the last link recorded */
+  holderOk: boolean;
+  /** the chain is an HMAC under the Worker's secret (v3) */
+  keyed: boolean;
+  /** hash of the last link: compare it with the one the bot sent when the evidence was sealed or moved */
+  head: string;
+}
 
-/** Re-walks the custody chain and, when it can, recomputes the SHA-256 of the content. */
+/**
+ * Re-walks the custody chain (bound to the item's digest, engagement, target and label), checks the holder
+ * against the last link, and recomputes the SHA-256 of a stored file every time: a claimed digest is checked
+ * in addition, never instead.
+ */
 export async function verifyEvidence(env: Env, id: string, claimedSha?: string): Promise<Verdict> {
   const item = await getItem(env.DB, id);
   const links = await chainOf(env.DB, item.id);
-  const brokenAt = await verifyChain(links, item.sha256);
+  const seal = chainSeal(env, item);
+  const brokenAt = await verifyChain(links, seal);
   let content: ContentStatus = 'unchecked';
-  if (claimedSha) {
-    content = claimedSha === item.sha256 ? 'ok' : 'bad';
-  } else if (item.has_blob) {
+  if (item.has_blob) {
     const blob = await env.CACHE.get(BLOB_PREFIX + item.id, 'arrayBuffer');
     content = !blob ? 'missing' : (await sha256Bytes(blob)) === item.sha256 ? 'ok' : 'bad';
   }
-  return { item, links: links.length, brokenAt, content };
+  if (claimedSha && content !== 'bad' && content !== 'missing') content = claimedSha === item.sha256 ? 'ok' : 'bad';
+  return {
+    item, links: links.length, brokenAt, content,
+    holderOk: links.at(-1)?.holder === item.holder, keyed: seal.v === CHAIN_KEYED, head: links.at(-1)?.hash ?? '',
+  };
 }
 
-const intact = (v: Verdict) => v.brokenAt === -1 && v.content !== 'bad' && v.content !== 'missing';
+const intact = (v: Verdict) => v.brokenAt === -1 && v.holderOk && v.content !== 'bad' && v.content !== 'missing';
 
 function verdictText(c: AppContext, v: Verdict): string {
-  return c.t('ev_verify', {
+  const chain = v.brokenAt !== -1 ? c.t('ev_chain_broken', { seq: v.brokenAt + 1 }) : !v.holderOk ? c.t('ev_chain_holder') : c.t('ev_chain_ok');
+  const lines = [c.t('ev_verify', {
     id: v.item.id,
     target: escapeHtml(v.item.target),
     label: escapeHtml(v.item.label),
     holder: v.item.holder,
     links: v.links,
-    chain: v.brokenAt === -1 ? c.t('ev_chain_ok') : c.t('ev_chain_broken', { seq: v.brokenAt + 1 }),
+    chain,
     content: c.t(`ev_content_${v.content}`),
-  });
+  })];
+  if (!v.keyed) lines.push(c.t('ev_chain_unkeyed'));
+  if (v.head) lines.push(c.t('ev_chain_head', { head: v.head.slice(0, 16) }));
+  return lines.join('\n');
 }
 
-async function alertAdmins(c: { enqueue: BotContext['enqueue'] }, text: string): Promise<void> {
-  await c.enqueue('evAlert', { text });
+/**
+ * Tamper alerts go through the queue; if the queue refuses, the admins are messaged directly, so neither the
+ * alert nor the verdict shown to the caller is lost.
+ */
+async function alertAdmins(c: AppContext, text: string): Promise<void> {
+  try {
+    await c.core.enqueue('evAlert', { text });
+  } catch (e) {
+    log('warn', 'evidence-vault alert queue failed, sending directly', { error: String(e) });
+    await sendAlert({ text }, { env: c.env, api: c.api } as unknown as TaskContext);
+  }
+}
+
+/** The same from the reviewer route, which has only the bindings. */
+async function queueAlert(env: Env, text: string): Promise<void> {
+  try {
+    await env.TASKS.send({ name: 'evAlert', input: { text }, enqueuedAt: nowSec() } satisfies TaskMessage);
+  } catch (e) {
+    log('error', 'evidence-vault alert could not be queued', { error: String(e) });
+  }
 }
 
 /** Queue task: tells every admin about a tamper finding or a refused reviewer link. */
@@ -249,8 +341,9 @@ const seal = vaultOnly('seal', async (c, cmd) => {
   const target = parseTarget(rawTarget);
   const sha = parseSha256(rawSha);
   const label = parseLabel(rest.join(' '));
-  await checkScope(c, code, target, 'seal');
-  const item = await sealEvidence(c, { code, target, label, sha256: sha, size: null, hasBlob: false });
+  const startedAt = nowSec();
+  const scopeEntry = await checkScope(c, code, target, 'seal');
+  const item = await sealEvidence(c, { code, target, label, sha256: sha, size: null, hasBlob: false, scopeEntry, startedAt, action: 'seal' });
   return c.reply(c.t('ev_sealed', { id: item.id, target: escapeHtml(target), sha }));
 });
 
@@ -269,6 +362,11 @@ interface TgDocument { file_id: string; file_size?: number }
 
 /** The file that follows /upload: downloaded once, hashed, kept in KV, digest sealed in D1. */
 export async function receiveUpload(c: AppContext, conv: ConversationState) {
+  return auditRefusals(c, 'upload', () => storeUpload(c, conv));
+}
+
+async function storeUpload(c: AppContext, conv: ConversationState) {
+  const startedAt = nowSec();
   const doc = (c.message as (Message & { document?: TgDocument; photo?: TgDocument[] }) | null)?.document;
   if (!doc) return c.reply(c.t('ev_upload_need_file'));
   if (!isGlobalAdmin(c)) {
@@ -279,7 +377,7 @@ export async function receiveUpload(c: AppContext, conv: ConversationState) {
   await clearConversation(c);
   const code = String(conv.code);
   const target = String(conv.target);
-  await checkScope(c, code, target, 'upload'); // the scope may have changed since /upload
+  const scopeEntry = await checkScope(c, code, target, 'upload'); // the scope may have changed since /upload
 
   const file = await c.api.getFile(doc.file_id);
   if (!file.file_path) throw new UserError('Telegram did not return the file.');
@@ -294,7 +392,16 @@ export async function receiveUpload(c: AppContext, conv: ConversationState) {
     stored = false; // KV allows 1,000 writes a day: the digest is still sealed
     log('warn', 'evidence-vault blob write refused', { error: String(e) });
   }
-  const item = await sealEvidence(c, { id, code, target, label: String(conv.label), sha256: sha, size: bytes.byteLength, hasBlob: stored });
+  let item: Item;
+  try {
+    item = await sealEvidence(c, {
+      id, code, target, label: String(conv.label), sha256: sha, size: bytes.byteLength, hasBlob: stored, scopeEntry, startedAt, action: 'upload',
+    });
+  } catch (e) {
+    // nothing points at the bytes any more: do not leave them in KV until the TTL
+    if (stored) await c.env.CACHE.delete(BLOB_PREFIX + id).catch((err: unknown) => log('warn', 'evidence-vault orphan blob delete failed', { error: String(err) }));
+    throw e;
+  }
   await c.reply(c.t('ev_sealed', { id: item.id, target: escapeHtml(target), sha }));
   if (!stored) await c.reply(c.t('ev_blob_failed'));
 }
@@ -315,14 +422,17 @@ async function runVerify(c: AppContext, id: string, claimed?: string) {
   const v = await verifyEvidence(c.env, id, claimed);
   const ok = intact(v);
   await audit(c.env.DB, c.userId ?? 0, 'verify_custody', ok ? 'intact' : 'tampered', v.item.id, v.item.target);
-  if (!ok) await alertAdmins(c.core, `🚨 <b>Evidence Vault</b>: ${verdictText(c, v)}`);
+  if (!ok) await alertAdmins(c, `🚨 <b>Evidence Vault</b>: ${verdictText(c, v)}`);
   return c.reply(verdictText(c, v));
 }
 
+/** A 64-hex claim is compared as a digest; any other text is hashed first (as on tgcloud). */
 const verify = vaultOnly('verify_custody', async (c, cmd) => {
-  const [id, rawSha] = args(cmd);
+  const [id, ...rest] = args(cmd);
   if (!id) return c.reply(c.t('ev_usage_id'));
-  return runVerify(c, id, rawSha ? parseSha256(rawSha) : undefined);
+  const claim = rest.join(' ');
+  const digest = !claim ? undefined : /^[0-9a-f]{64}$/i.test(claim) ? parseSha256(claim) : await sha256Hex(claim);
+  return runVerify(c, id, digest);
 });
 
 const transfer = vaultOnly('transfer', async (c, cmd) => {
@@ -343,16 +453,24 @@ const transfer = vaultOnly('transfer', async (c, cmd) => {
   const now = nowSec();
   await c.env.DB.prepare('INSERT INTO ev_transfers (id, evidence_id, from_user, to_user, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(tid, item.id, actor, to, now, now + TRANSFER_TTL_SEC).run();
+  try {
+    await c.api.sendMessage({
+      chat_id: to,
+      parse_mode: 'HTML',
+      text: c.t('ev_transfer_prompt', { id: item.id, label: escapeHtml(item.label), from: actor }),
+      reply_markup: { inline_keyboard: [[
+        { text: c.t('ev_transfer_accept'), callback_data: `ev:ok:${tid}` },
+        { text: c.t('ev_transfer_reject'), callback_data: `ev:no:${tid}` },
+      ]] },
+    });
+  } catch (e) {
+    // The recipient would have no buttons: cancel the request instead of telling the sender it was sent.
+    log('warn', 'evidence-vault transfer prompt failed', { error: String(e) });
+    await c.env.DB.prepare('DELETE FROM ev_transfers WHERE id = ?').bind(tid).run();
+    await audit(c.env.DB, actor, 'transfer_request', 'refused_recipient_unreachable', item.id, item.target);
+    return c.reply(c.t('ev_transfer_unreachable', { to }));
+  }
   await audit(c.env.DB, actor, 'transfer_request', 'pending', item.id, item.target);
-  await c.api.sendMessage({
-    chat_id: to,
-    parse_mode: 'HTML',
-    text: c.t('ev_transfer_prompt', { id: item.id, label: escapeHtml(item.label), from: actor }),
-    reply_markup: { inline_keyboard: [[
-      { text: c.t('ev_transfer_accept'), callback_data: `ev:ok:${tid}` },
-      { text: c.t('ev_transfer_reject'), callback_data: `ev:no:${tid}` },
-    ]] },
-  }).catch((e: unknown) => log('warn', 'evidence-vault transfer prompt failed', { error: String(e) }));
   return c.reply(c.t('ev_transfer_sent', { to }));
 });
 
@@ -386,15 +504,26 @@ export async function decideTransfer(c: AppContext, tid: string, accept: boolean
     return c.edit(c.t('ev_transfer_rejected'));
   }
   const item = await getItem(db, t.evidence_id);
-  // Compare-and-set: custody moves only if the sender still holds the evidence at this instant.
-  const moved = await db.prepare('UPDATE ev_items SET holder = ? WHERE id = ? AND holder = ? RETURNING id')
-    .bind(t.to_user, item.id, t.from_user).first();
+  const prev = (await chainOf(db, item.id)).at(-1) ?? null;
+  const link = await nextLink(prev, item.id, 'transferred', actor, t.to_user, nowSec(), chainSeal(c.env, item));
+  // One atomic batch: compare-and-set on the holder (custody moves only if the sender still holds the evidence),
+  // then the link and the audit row, each only if the statement before it changed a row. A concurrent link with
+  // the same seq fails the primary key and rolls the whole batch back.
+  let moved = false;
+  try {
+    const res = await db.batch([
+      db.prepare('UPDATE ev_items SET holder = ? WHERE id = ? AND holder = ?').bind(t.to_user, item.id, t.from_user),
+      insertLinkWhere(db, link, 'changes() = 1'),
+      auditWhere(db, actor, 'transfer_decide', 'accepted', item.id, item.target, 'changes() = 1'),
+    ]);
+    moved = res[0]!.meta.changes === 1;
+  } catch (e) {
+    if (!/constraint|unique/i.test(String(e))) throw e;
+  }
   if (!moved) {
     await audit(db, actor, 'transfer_decide', 'refused_stale', item.id);
     return c.answer(c.t('ev_transfer_gone'), { show_alert: true });
   }
-  await appendLink(db, item, 'transferred', actor, t.to_user);
-  await audit(db, actor, 'transfer_decide', 'accepted', item.id, item.target);
   await c.answer();
   const done = c.t('ev_transfer_done', { id: item.id, to: t.to_user });
   await c.api.sendMessage({ chat_id: t.from_user, text: done, parse_mode: 'HTML' }).catch(() => null);
@@ -474,11 +603,29 @@ export async function reviewRoute(req: Request, env: Env, _ctx: unknown, p: Reco
   let v: Verdict;
   try {
     v = await verifyEvidence(env, used.evidence_id);
-  } catch {
-    return reply(404, { error: 'evidence gone' });
+  } catch (e) {
+    if (e instanceof UserError) return reply(404, { error: 'evidence gone' });
+    // D1 or KV failed: say so, and give the open back instead of spending one of the three
+    log('error', 'evidence-vault review verification failed', { error: String(e) });
+    await env.DB.prepare('UPDATE ev_links SET uses = uses - 1 WHERE id = ? AND uses > 0').bind(link).run().catch(() => null);
+    return reply(503, { error: 'temporarily unavailable, try again' });
   }
-  await audit(env.DB, 0, 'review_link', intact(v) ? 'opened' : 'opened_tampered', v.item.id, v.item.target);
+  const ok = intact(v);
+  await audit(env.DB, 0, 'review_link', ok ? 'opened' : 'opened_tampered', v.item.id, v.item.target);
+  if (!ok) {
+    await queueAlert(env, `🚨 <b>Evidence Vault</b>: a reviewer link opened <code>${v.item.id}</code> and its custody proof FAILED ` +
+      `(chain: ${v.brokenAt === -1 && v.holderOk ? 'intact' : 'broken'}, content: ${v.content}).`);
+  }
+  const summary = {
+    id: v.item.id, engagement: v.item.code, target: v.item.target, label: v.item.label, sha256: v.item.sha256,
+    // No holder id: the reviewer is outside the team and does not need anyone's Telegram id.
+    size: v.item.size, sealedAt: v.item.created_at,
+    custody: { links: v.links, intact: v.brokenAt === -1 && v.holderOk, keyed: v.keyed },
+    content: v.content, usesLeft: LINK_MAX_USES - used.uses,
+  };
   const wantFile = new URL(req.url).searchParams.get('download') === '1';
+  // A file whose custody proof failed is never handed out bare: the reviewer gets the failed verdict instead.
+  if (wantFile && !ok) return reply(409, { error: 'custody proof failed: the file is withheld', ...summary });
   if (wantFile && v.item.has_blob && v.content === 'ok') {
     const blob = await env.CACHE.get(BLOB_PREFIX + v.item.id, 'arrayBuffer');
     if (blob) {
@@ -487,12 +634,7 @@ export async function reviewRoute(req: Request, env: Env, _ctx: unknown, p: Reco
       });
     }
   }
-  return reply(200, {
-    id: v.item.id, engagement: v.item.code, target: v.item.target, label: v.item.label, sha256: v.item.sha256,
-    // No holder id: the reviewer is outside the team and does not need anyone's Telegram id.
-    size: v.item.size, sealedAt: v.item.created_at,
-    custody: { links: v.links, intact: v.brokenAt === -1 }, content: v.content, usesLeft: LINK_MAX_USES - used.uses,
-  });
+  return reply(200, summary);
 }
 
 // ── Mini App endpoint ───────────────────────────────────────────────────────────────────────────────────────
@@ -550,7 +692,7 @@ export default defineModule({
         return c.answer(c.t('ev_rate_limited'), { show_alert: true });
       }
       await c.answer();
-      return runVerify(c, rest);
+      return auditRefusals(c, 'verify_custody', () => runVerify(c, rest));
     });
     r.onCallbackPrefix('ev:ok:', (c, { rest }) => decideTransfer(c, rest, true));
     r.onCallbackPrefix('ev:no:', (c, { rest }) => decideTransfer(c, rest, false));
@@ -559,18 +701,30 @@ export default defineModule({
   endpoints: { vault: vaultEndpoint },
   routes: [{ method: 'GET', path: '/r/:link/:exp/:sig', handler: reviewRoute }],
   privacy: {
-    tr: 'evidence-vault yalnızca yöneticilerin mühürlediği kanıt özetlerini, delil zincirini, devir isteklerini, inceleme linklerini ve denetim kaydını (kullanıcı kimliğiyle) saklar; dosya içerikleri KV\'de en fazla saklama süresi kadar (varsayılan 90 gün) durur.',
-    en: 'evidence-vault stores only admin-sealed evidence digests, the custody chain, transfer requests, reviewer links and the audit log (with user ids); file contents stay in KV for at most the retention period (default 90 days).',
+    tr: 'evidence-vault yalnızca yöneticilerin mühürlediği kanıt özetlerini, delil zincirini, devir isteklerini, inceleme linklerini ve denetim kaydını (kullanıcı kimliğiyle) saklar; dosya içerikleri KV\'de en fazla saklama süresi kadar (varsayılan 90 gün) durur. /forget sonrası dosyalar en geç bir sonraki gece silinir; yarım kalan yüklemeleri durdurmak için kullanıcı kimliği 1 gün tutulur.',
+    en: 'evidence-vault stores only admin-sealed evidence digests, the custody chain, transfer requests, reviewer links and the audit log (with user ids); file contents stay in KV for at most the retention period (default 90 days). After /forget, files are deleted by the next nightly run, and the user id is kept for 1 day to stop uploads still in flight.',
   },
+  /**
+   * One atomic batch. Engagements this user opened go with ALL their scope rows (a re-created code starts empty),
+   * unless a teammate's evidence still uses them: those stay for the team, with the creator id cleared. A short
+   * tombstone stops an upload that is already in flight from writing new rows afterwards. The forget hook has no
+   * KV handle, so file bytes are queued in ev_purge (random ids only) and deleted by the nightly cleanup; from
+   * now on no row and no route reaches them.
+   */
   async forget(db, userId) {
+    const now = nowSec();
     const mine = 'SELECT id FROM ev_items WHERE created_by = ?';
+    const solo = 'SELECT code FROM ev_engagements WHERE created_by = ? AND code NOT IN (SELECT code FROM ev_items WHERE created_by <> ?)';
     await db.batch([
+      db.prepare('INSERT INTO ev_forgets (user_id, at) VALUES (?, ?)').bind(userId, now),
+      db.prepare('INSERT OR IGNORE INTO ev_purge (blob_id, at) SELECT id, ? FROM ev_items WHERE created_by = ? AND has_blob = 1').bind(now, userId),
       db.prepare(`DELETE FROM ev_custody WHERE evidence_id IN (${mine})`).bind(userId),
       db.prepare(`DELETE FROM ev_links WHERE evidence_id IN (${mine}) OR created_by = ?`).bind(userId, userId),
       db.prepare(`DELETE FROM ev_transfers WHERE evidence_id IN (${mine}) OR from_user = ? OR to_user = ?`).bind(userId, userId, userId),
       db.prepare('DELETE FROM ev_items WHERE created_by = ?').bind(userId),
-      db.prepare('DELETE FROM ev_scope WHERE added_by = ?').bind(userId),
-      db.prepare('DELETE FROM ev_engagements WHERE created_by = ?').bind(userId),
+      db.prepare(`DELETE FROM ev_scope WHERE added_by = ? OR code IN (${solo})`).bind(userId, userId, userId),
+      db.prepare(`DELETE FROM ev_engagements WHERE code IN (${solo})`).bind(userId, userId),
+      db.prepare('UPDATE ev_engagements SET created_by = 0 WHERE created_by = ?').bind(userId),
       db.prepare('DELETE FROM ev_audit WHERE actor = ?').bind(userId),
     ]);
   },
@@ -578,13 +732,33 @@ export default defineModule({
     const now = nowSec();
     const before = now - retentionSec(c.env);
     const old = 'SELECT id FROM ev_items WHERE created_at < ?';
-    const res = await c.env.DB.batch([
-      c.env.DB.prepare(`DELETE FROM ev_custody WHERE evidence_id IN (${old})`).bind(before),
-      c.env.DB.prepare(`DELETE FROM ev_links WHERE expires_at < ? OR evidence_id IN (${old})`).bind(now, before),
-      c.env.DB.prepare('DELETE FROM ev_transfers WHERE expires_at < ?').bind(now),
-      c.env.DB.prepare('DELETE FROM ev_items WHERE created_at < ?').bind(before),
-      c.env.DB.prepare('DELETE FROM ev_audit WHERE at < ?').bind(before),
+    const db = c.env.DB;
+    // file bytes of forgotten evidence (queued by the forget hook); a few KV writes a night at most
+    const { results: purge } = await db.prepare('SELECT blob_id FROM ev_purge ORDER BY at LIMIT 100').all<{ blob_id: string }>();
+    let blobs = 0;
+    for (const p of purge) {
+      try {
+        await c.env.CACHE.delete(BLOB_PREFIX + p.blob_id);
+        await db.prepare('DELETE FROM ev_purge WHERE blob_id = ?').bind(p.blob_id).run();
+        blobs++;
+      } catch (e) {
+        log('warn', 'evidence-vault blob purge failed', { error: String(e) });
+      }
+    }
+    const res = await db.batch([
+      db.prepare(`DELETE FROM ev_custody WHERE evidence_id IN (${old})`).bind(before),
+      db.prepare(`DELETE FROM ev_links WHERE expires_at < ? OR evidence_id IN (${old})`).bind(now, before),
+      db.prepare('DELETE FROM ev_transfers WHERE expires_at < ?').bind(now),
+      db.prepare('DELETE FROM ev_items WHERE created_at < ?').bind(before),
+      db.prepare('DELETE FROM ev_audit WHERE at < ?').bind(before),
+      // The engine's sweep counts windows in days; the vault's windows are 60 s and 600 s, so it sweeps its own.
+      db.prepare("DELETE FROM counters WHERE key LIKE 'ev:link:%' AND win < ?").bind(Math.floor(now / 60) - 2),
+      db.prepare("DELETE FROM counters WHERE key LIKE 'ev:%' AND key NOT LIKE 'ev:link:%' AND win < ?").bind(Math.floor(now / RATE_WINDOW_SEC) - 2),
+      db.prepare('DELETE FROM ev_forgets WHERE at < ?').bind(now - 86_400),
     ]);
-    return { custody: res[0]!.meta.changes, links: res[1]!.meta.changes, transfers: res[2]!.meta.changes, items: res[3]!.meta.changes, audit: res[4]!.meta.changes };
+    return {
+      custody: res[0]!.meta.changes, links: res[1]!.meta.changes, transfers: res[2]!.meta.changes, items: res[3]!.meta.changes,
+      audit: res[4]!.meta.changes, counters: res[5]!.meta.changes + res[6]!.meta.changes, blobs,
+    };
   },
 });

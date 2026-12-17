@@ -41,6 +41,7 @@
     "Workers D1 ev_items, ev_custody (evidence id, target label, SHA-256, holder, hash-chained custody links) — /forget and retention",
     "Workers D1 ev_transfers (24 h), ev_links (5–60 min reviewer links), ev_audit (actor id, action, target, outcome) — /forget and retention",
     "Workers KV ev:blob:<id> uploaded evidence bytes (max 5 MB), expire with the retention period",
+    "Workers D1 ev_forgets (admin id + time, 1 day: stops uploads in flight after /forget), ev_purge (random blob ids of forgotten files until the nightly KV delete)",
     "tgcloud schema.js ev_engagements, ev_scope, ev_items, ev_custody, ev_transfers, ev_audit (digests only, no files or note texts) — /forget and 90-day cleanup",
     "tgcloud kv admin:ids (set by tasks/setup), cache rl:* rate-limit counters (10 min)"
   ],
