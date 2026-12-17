@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Stack Advisory Watch</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main>
+    <h1>Ranked findings</h1>
+    <form id="pick"><input id="slug" placeholder="engagement slug" autocomplete="off" required pattern="[a-z0-9][a-z0-9-]{1,31}"><button>Load</button></form>
+    <p id="status" class="muted">Open this page from the bot in Telegram. Admins only.</p>
+    <ul id="list"></ul>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "id": "WPT-06",
+  "slug": "stack-advisory-watch",
+  "name": "Stack Advisory Watch",
+  "course": "MYO062",
+  "author": {
+    "name": "Mehmet Berkle Yavuz",
+    "github": "Berrkle"
+  },
+  "summary": "Scope-gated, passive-only watcher that matches public advisories (OSV.dev) and CISA KEV against an engagement's declared technology stack, ranks them by severity, exploitation, PoC and asset value, and queues private triage alerts.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": ["engagements", "engage", "scope", "stack", "watch", "scan", "findings", "saudit", "endengagement"],
+  "dataStored": [
+    "saw_engagements table (slug, name, alert_chat, created_by), until /endengagement or the creator's /forget",
+    "saw_scope table (engagement, domain or CIDR, added_by), with its engagement",
+    "saw_stack table (engagement, asset, ecosystem, package, version, tier, added_by), with its engagement",
+    "saw_findings table (engagement, component, advisory id, aliases, summary, severity, kev, poc, score, status), 90 days after the last change",
+    "saw_kev table (public CISA KEV CVE ids), replaced daily",
+    "saw_audit table (who, what, engagement, target, when), 90 days; /forget removes the user id from it"
+  ]
+}
