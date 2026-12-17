@@ -113,7 +113,7 @@ test('mcp: initialize, ping, tools/list, and fail-closed authdiff_check_scope', 
   const listBody = (await listRes.json()) as { result: { tools: { name: string }[] } };
   assert.deepEqual(
     listBody.result.tools.map((t) => t.name),
-    ['authdiff_check_scope', 'authdiff_list_runs', 'authdiff_get_findings'],
+    ['authdiff_check_scope', 'authdiff_list_runs', 'authdiff_get_findings', 'authdiff_compare_runs'],
   );
 
   const emptyScopeRes = await mcp(
@@ -219,6 +219,44 @@ test('mcp: authdiff_list_runs and authdiff_get_findings isolate runs by authenti
   );
   const unknownBody = (await unknown.json()) as { error?: { code: number } };
   assert.equal(unknownBody.error?.code, -32602);
+});
+
+test('mcp: authdiff_compare_runs reports the fixed BOLA, orders by date, and never crosses admins', async () => {
+  const { d1, env, ctx } = makeEnv([HOST]);
+  const rec = (role: string, o: Record<string, unknown> = {}) => ({
+    req: 'b1', method: 'GET', url: `http://${HOST}/rest/basket/1`, path_template: '/rest/basket/{id}', owner: 'user_a', role,
+    status: 200, body_len: 120, json_keys: ['data.id'], body_sha256: 'a'.repeat(64), denied_hint: false, sensitive_keys: [], ...o,
+  });
+  const batch = (records: unknown[]) => JSON.stringify({ version: 1, agent: 'authdiff-agent/1.0', label: 'lab', roles: ['user_a', 'user_b'], records });
+  const first = await processBatch(env.DB, ADMIN, batch([rec('user_a'), rec('user_b')]), 'agent');
+  const second = await processBatch(env.DB, ADMIN, batch([rec('user_a'), rec('user_b', { status: 403, body_len: 30, json_keys: ['error'], body_sha256: 'd'.repeat(64) })]), 'agent');
+  assert.ok(first.ok && second.ok);
+  if (!first.ok || !second.ok) return;
+  d1.exec('UPDATE ad_runs SET created_at = 100 WHERE id = ?', first.runId);
+  d1.exec('UPDATE ad_runs SET created_at = 200 WHERE id = ?', second.runId);
+
+  const call = async (key: string, args: Record<string, unknown>) => {
+    const res = await mcp(rpcReq({ jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'authdiff_compare_runs', arguments: args } }, { authorization: `Bearer ${key}` }), env, ctx, {});
+    return (await res.json()) as { result: { isError: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> } };
+  };
+  const adminKey = await agentKeyFor(MASTER_KEY, String(ADMIN));
+  // the newer run first on purpose: the older one is still the baseline
+  const ok = await call(adminKey, { run_a: second.runId, run_b: first.runId });
+  const out = ok.result.structuredContent as { baseline_run: string; retest_run: string; summary: Record<string, number>; fixed: { before: string; after: string; role: string }[] };
+  assert.equal(out.baseline_run, first.runId);
+  assert.equal(out.retest_run, second.runId);
+  assert.deepEqual(out.summary, { fixed: 1, new: 0, still_open: 0, not_retested: 0 });
+  assert.deepEqual([out.fixed[0]!.role, out.fixed[0]!.before, out.fixed[0]!.after], ['user_b', 'BOLA_CONFIRMED', 'ENFORCED']);
+  assert.ok(!JSON.stringify(out).includes('a'.repeat(64)), 'no hash or evidence value in the comparison');
+
+  const otherKey = await agentKeyFor(MASTER_KEY, String(OTHER_ADMIN));
+  const other = await call(otherKey, { run_a: first.runId, run_b: second.runId });
+  assert.equal(other.result.isError, true);
+  assert.equal(other.result.content[0]!.text, 'Run not found.');
+
+  assert.equal((await call(adminKey, { run_a: first.runId, run_b: first.runId })).result.isError, true);
+  assert.equal((await call(adminKey, { run_a: 'x', run_b: second.runId })).result.isError, true);
+  assert.deepEqual(d1.rows("SELECT result FROM ad_audit WHERE action = 'mcp_compare' ORDER BY id").map((r) => r.result), ['ok', 'NOT_FOUND']);
 });
 
 test('adminPage: closed (404) without ACCESS_ADMIN_AUD, verifies Access JWT + email allow-list, escapes HTML', async () => {

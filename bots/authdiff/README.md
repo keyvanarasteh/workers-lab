@@ -138,6 +138,7 @@ Stateless Streamable HTTP MCP server for AI coding/pentest agents (`GET`/`DELETE
 - `authdiff_check_scope(url)` — fail-closed check against `ad_scope` before touching any URL (writes an audit row, performs zero network calls).
 - `authdiff_list_runs(limit?)` — lists the authenticated admin's recent runs (metadata and counts only).
 - `authdiff_get_findings(run_id, severity?)` — returns BOLA/BFLA/field-leak/verb-bypass findings with OWASP API IDs and numeric/hash evidence only.
+- `authdiff_compare_runs(run_a, run_b)` — retest check for an agent: the older run is the baseline, and the answer lists fixed, new, still-open and not-retested cells (stored verdicts only).
 
 ```json
 {

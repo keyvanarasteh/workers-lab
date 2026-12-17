@@ -22,6 +22,7 @@ Configure AuthDiff as a read-only Streamable HTTP MCP server. The Bearer key is 
 - `authdiff_check_scope(url)` — Fail-closed allow-list verification (writes an audit row, performs zero network calls).
 - `authdiff_list_runs(limit?)` — Lists your recent authorization runs with high/medium/enforced counts.
 - `authdiff_get_findings(run_id, severity?)` — Returns BOLA, BFLA, field-leak, and verb-bypass findings with OWASP API Top 10 mapping and numeric/hash evidence only (no response bodies).
+- `authdiff_compare_runs(run_a, run_b)` — Retest check after a fix: the older run is the baseline; returns `fixed`, `new`, `still_open` and `not_retested` cells. Only report a finding as fixed when it appears under `fixed`; a `not_retested` cell is **not** fixed, so ask the user to re-run the agent with that request.
 
 ## 3. Reviewing Findings Safely
 

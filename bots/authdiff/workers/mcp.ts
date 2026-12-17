@@ -3,6 +3,8 @@
 // (Authorization: Bearer <agentkey>) and refuses browser Origin requests.
 import { json, list, problem, rateLimit, safeEqual, type Env, type Handler } from '@workers-lab/engine';
 import { isHostInScope, parseHttpUrl, readBodyWithLimit } from './batch';
+import { compareCells } from './compare';
+import { cellsOf } from './format';
 import { agentKeyFor } from './ingest';
 import { audit, getRun, listFindings, listRuns, listScope } from './store';
 
@@ -52,6 +54,21 @@ const TOOLS = [
       properties: {
         run_id: { type: 'string', pattern: '^[a-f0-9]{12}$', description: '12-char hex run id from authdiff_list_runs.' },
         severity: { type: 'string', enum: ['high', 'medium'], description: 'Optional severity filter.' },
+      },
+    },
+  },
+  {
+    name: 'authdiff_compare_runs',
+    description:
+      'Retest check: compares two runs of the authenticated admin cell by cell (same method, request and role) and returns which findings were fixed, which are new, which are still open and which were not retested. A cell missing from the newer run is never counted as fixed. Reads stored verdicts only.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['run_a', 'run_b'],
+      properties: {
+        run_a: { type: 'string', pattern: '^[a-f0-9]{12}$', description: 'One run id from authdiff_list_runs.' },
+        run_b: { type: 'string', pattern: '^[a-f0-9]{12}$', description: 'The other run id; the older of the two is the baseline.' },
       },
     },
   },
@@ -173,6 +190,30 @@ async function callTool(
           triage: f.triage,
           evidence: JSON.parse(f.evidence_json) as unknown,
         })),
+      },
+    };
+  }
+
+  if (name === 'authdiff_compare_runs') {
+    const a = typeof args.run_a === 'string' ? args.run_a : '';
+    const b = typeof args.run_b === 'string' ? args.run_b : '';
+    if (!RUN_ID_RE.test(a) || !RUN_ID_RE.test(b)) return { ok: false, message: 'run_a and run_b must be 12-char hex strings.' };
+    if (a === b) return { ok: false, message: 'run_a and run_b must be two different runs.' };
+    const [x, y] = await Promise.all([getRun(db, admin, a), getRun(db, admin, b)]);
+    if (!x || !y) {
+      await audit(db, admin, 'mcp_compare', `${a}>${b}`, 'NOT_FOUND');
+      return { ok: false, message: 'Run not found.' };
+    }
+    const [before, after] = x.created_at <= y.created_at ? [x, y] : [y, x];
+    const r = compareCells(cellsOf(before), cellsOf(after));
+    await audit(db, admin, 'mcp_compare', `${before.id}>${after.id}`, 'ok');
+    return {
+      ok: true,
+      payload: {
+        baseline_run: before.id,
+        retest_run: after.id,
+        summary: { fixed: r.fixed.length, new: r.added.length, still_open: r.still.length, not_retested: r.untested.length },
+        fixed: r.fixed, new: r.added, still_open: r.still, not_retested: r.untested,
       },
     };
   }
