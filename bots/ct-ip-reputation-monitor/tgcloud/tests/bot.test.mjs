@@ -156,3 +156,33 @@ test('a delayed RDAP failure cannot overwrite a successful cached report', async
   assert.equal(outcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
   assert.equal(report.org, 'Fast Registry');
 });
+
+test('a scan already in flight cannot restore group data after /forget', async () => {
+  const chatId = -10042;
+  const ownerId = 42;
+  const rootDomain = 'group.example';
+  await db.insert(ctDomains).values({ id: `${chatId}:${rootDomain}`, chatId, ownerId, rootDomain, createdAt: 1 }).run();
+
+  let resolveFetchStarted;
+  let releaseFetch;
+  const fetchStarted = new Promise((resolve) => { resolveFetchStarted = resolve; });
+  const fetchGate = new Promise((resolve) => { releaseFetch = resolve; });
+  onFetch(async () => {
+    resolveFetchStarted();
+    await fetchGate;
+    return [{ name_value: 'late.group.example', issuer_name: 'test' }];
+  });
+
+  const scan = syncDomain(chatId, rootDomain);
+  await fetchStarted;
+  await bot.message(msg('/forget', ownerId));
+  const forgetBtn = sent()[sent().length - 1].reply_markup.inline_keyboard[0][0].callback_data;
+  await bot.callbackQuery({ id: 'cb-race', from: { id: ownerId }, message: { chat: { id: ownerId } }, data: forgetBtn });
+  releaseFetch();
+  const result = await scan;
+
+  assert.deepEqual(result.added, []);
+  assert.equal(await db.$count(ctDomains, (row) => row.ownerId === ownerId), 0);
+  assert.equal(await db.$count(ctSubdomains, (row) => row.ownerId === ownerId), 0);
+  assert.equal(queued.filter((task) => task.name === 'notifySubdomains').length, 0);
+});

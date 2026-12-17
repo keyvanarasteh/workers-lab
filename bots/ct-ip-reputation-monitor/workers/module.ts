@@ -57,14 +57,18 @@ export async function syncDomainCt(
   const entries = await fetchCtSubdomains(rootDomain, 40);
   if (!entries.length) return { total: 0, added: [] };
   const root = await c.env.DB.prepare('SELECT id, owner_user_id FROM ct_domains WHERE chat_id = ? AND root_domain = ?').bind(chatId, rootDomain).first<{ id: number; owner_user_id: number }>();
+  if (!root) return { total: entries.length, added: [] };
   const now = nowSec();
   const added: string[] = [];
   for (let offset = 0; offset < entries.length; offset += 10) {
     const batch = entries.slice(offset, offset + 10);
-    const values = batch.map(() => '(?, ?, ?, ?, ?, ?, ?)').join(', ');
-    const binds = batch.flatMap((item) => [chatId, root?.owner_user_id ?? chatId, rootDomain, item.subdomain, item.issuer, 'new', now]);
+    const selects = batch.map(() => 'SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM ct_domains WHERE chat_id = ? AND root_domain = ? AND owner_user_id = ?)').join(' UNION ALL ');
+    const binds = batch.flatMap((item) => [
+      chatId, root.owner_user_id, rootDomain, item.subdomain, item.issuer, 'new', now,
+      chatId, rootDomain, root.owner_user_id,
+    ]);
     const inserted = await c.env.DB.prepare(
-      `INSERT OR IGNORE INTO ct_subdomains (chat_id, owner_user_id, root_domain, subdomain, issuer, status, first_seen_at) VALUES ${values} RETURNING subdomain`,
+      `INSERT OR IGNORE INTO ct_subdomains (chat_id, owner_user_id, root_domain, subdomain, issuer, status, first_seen_at) ${selects} RETURNING subdomain`,
     ).bind(...binds).all<{ subdomain: string }>();
     added.push(...inserted.results.map((row) => row.subdomain));
   }
@@ -90,6 +94,10 @@ export async function pollCtLogs(c: BotContext): Promise<void> {
 export async function sendCtAlert(input: unknown, c: TaskContext): Promise<void> {
   const payload = (input ?? {}) as Partial<CtAlertPayload>;
   if (!payload.chatId || !payload.rootDomain || !Array.isArray(payload.subdomains) || !payload.subdomains.length) return;
+  if (payload.rootDomainId != null) {
+    const root = await c.env.DB.prepare('SELECT id FROM ct_domains WHERE id = ? AND chat_id = ?').bind(payload.rootDomainId, payload.chatId).first();
+    if (!root) return;
+  }
 
   const lines = payload.subdomains.map((s) => `• <code>${escapeHtml(s)}</code>`);
   const text =

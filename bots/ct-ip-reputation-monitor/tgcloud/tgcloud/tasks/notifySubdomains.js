@@ -1,8 +1,12 @@
-import { api } from 'sdk';
+import { api, db } from 'sdk';
+import { eq } from 'sdk/db';
+import { ctDomains } from '../schema.js';
 import { escapeHtml } from '../lib/engine/format.js';
 
 export default async function notifySubdomains(input) {
   if (!input || !input.chatId || !input.rootDomain || !Array.isArray(input.subdomains) || !input.subdomains.length) return;
+  const domain = await db.select().from(ctDomains).where(eq(ctDomains.id, `${input.chatId}:${input.rootDomain}`)).get();
+  if (!domain) return;
   const lines = input.subdomains.map((s) => `• <code>${escapeHtml(s)}</code>`);
   const keyboard = (input.ids || []).slice(0, 4).map((id, i) => [
     { text: `Ack #${i + 1}`, callback_data: `ct:ack:${id}` },

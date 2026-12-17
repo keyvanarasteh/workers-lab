@@ -64,7 +64,7 @@ test('ct-ip-reputation-monitor: syncDomainCt diffs new subdomains and enqueues a
         bind(...binds: unknown[]) {
           return {
             async all() {
-              const added = binds.filter((_value, index) => index % 7 === 3).filter((sub) => {
+              const added = binds.filter((_value, index) => index % 10 === 3).filter((sub) => {
                 if (seen.has(String(sub))) return false;
                 seen.add(String(sub));
                 return true;
@@ -168,6 +168,7 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
 
   const sent: Record<string, unknown>[] = [];
   const taskCtx = {
+    env: { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: 123 }) }) }) } },
     api: { sendMessage: async (p: Record<string, unknown>) => void sent.push(p) },
     enqueue: async () => {},
   } as unknown as TaskContext;
@@ -208,4 +209,56 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
   assert.equal(rows.filter((row) => row.ownerId === 42).length, 0, 'forget must delete the requesting user\'s rows');
   assert.equal(rows.filter((row) => row.ownerId === 42).length, 0, 'forget must delete the requesting owner\'s private and group rows');
   assert.equal(rows.filter((row) => row.ownerId === 43).length, 4, 'forget must preserve another user\'s rows');
+});
+
+test('ct-ip-reputation-monitor: forget during a CT fetch prevents rows and queued alerts from returning', async () => {
+  const { core } = fakeCore();
+  let domainExists = true;
+  let resolveFetchStarted!: () => void;
+  let releaseFetch!: () => void;
+  const fetchStarted = new Promise<void>((resolve) => { resolveFetchStarted = resolve; });
+  const fetchGate = new Promise<void>((resolve) => { releaseFetch = resolve; });
+  const queued: unknown[] = [];
+  let inserted = false;
+  const mockDb = {
+    prepare(sql: string) {
+      return { bind(...binds: unknown[]) {
+        return {
+          async first() { return domainExists ? { id: 1, owner_user_id: 42 } : null; },
+          async all() { inserted ||= domainExists; return { results: domainExists ? [{ subdomain: 'late.example.org' }] : [] }; },
+          async run() { if (sql.includes('DELETE FROM ct_domains')) domainExists = false; },
+        };
+      } };
+    },
+    async batch(items: Array<{ run: () => Promise<void> }>) { await Promise.all(items.map((item) => item.run())); },
+  } as unknown as D1Database;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    resolveFetchStarted();
+    await fetchGate;
+    return Response.json([{ name_value: 'late.example.org', issuer_name: 'test' }]);
+  }) as typeof fetch;
+
+  try {
+    const scan = syncDomainCt({ ...core, env: { ...core.env, DB: mockDb }, enqueue: async (_name, payload) => { queued.push(payload); } }, 42, 'example.org');
+    await fetchStarted;
+    await ctModule.forget?.(mockDb, 42);
+    releaseFetch();
+    const result = await scan;
+    assert.deepEqual(result.added, []);
+    assert.equal(inserted, false);
+    assert.equal(queued.length, 0);
+  } finally {
+    releaseFetch();
+    globalThis.fetch = realFetch;
+  }
+
+  const sent: Record<string, unknown>[] = [];
+  const staleAlertContext = {
+    env: { DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } },
+    api: { sendMessage: async (p: Record<string, unknown>) => void sent.push(p) },
+    enqueue: async () => {},
+  } as unknown as TaskContext;
+  await sendCtAlert({ chatId: 42, rootDomain: 'example.org', rootDomainId: 1, subdomains: ['late.example.org'] }, staleAlertContext);
+  assert.equal(sent.length, 0, 'a queued alert for an erased domain is discarded');
 });

@@ -10,6 +10,21 @@ import { makeId, normalizeRootDomain, parseCrtShEntries, parseRdapResponse, utcD
 
 export const DAILY_IP_QUOTA = 20;
 const nowSec = () => Math.floor(Date.now() / 1000);
+const ownerLocks = new Map();
+async function withOwnerLock(ownerId, operation) {
+  const previous = ownerLocks.get(ownerId) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  const tail = previous.then(() => current);
+  ownerLocks.set(ownerId, tail);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (ownerLocks.get(ownerId) === tail) ownerLocks.delete(ownerId);
+  }
+}
 function stableSubdomainId(chatId, rootDomain, subdomain) {
   const input = `${chatId}:${rootDomain}:${subdomain}`;
   let a = 0x811c9dc5, b = 0x85ebca77, c = 0xc2b2ae3d, d = 0x27d4eb2f;
@@ -23,12 +38,14 @@ function stableSubdomainId(chatId, rootDomain, subdomain) {
 
 
 export async function wipeUser(chatId) {
-  await db.delete(ctSubdomains).where(eq(ctSubdomains.ownerId, chatId)).run();
-  await db.delete(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).run();
-  await db.delete(ctDomains).where(eq(ctDomains.ownerId, chatId)).run();
-  await db.delete(ctDomains).where(eq(ctDomains.chatId, chatId)).run();
-  await db.delete(ctIpLookups).where(eq(ctIpLookups.userId, chatId)).run();
-  await db.delete(ctIpQuotas).where(eq(ctIpQuotas.userId, chatId)).run();
+  return withOwnerLock(chatId, async () => {
+    await db.delete(ctSubdomains).where(eq(ctSubdomains.ownerId, chatId)).run();
+    await db.delete(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).run();
+    await db.delete(ctDomains).where(eq(ctDomains.ownerId, chatId)).run();
+    await db.delete(ctDomains).where(eq(ctDomains.chatId, chatId)).run();
+    await db.delete(ctIpLookups).where(eq(ctIpLookups.userId, chatId)).run();
+    await db.delete(ctIpQuotas).where(eq(ctIpQuotas.userId, chatId)).run();
+  });
 }
 
 export async function syncDomain(chatId, rootDomain) {
@@ -38,31 +55,35 @@ export async function syncDomain(chatId, rootDomain) {
   if (!res.ok) return { total: 0, added: [] };
   const payload = await res.json();
   const entries = parseCrtShEntries(payload, rootDomain, 40);
-  const domain = await db.select().from(ctDomains).where(eq(ctDomains.id, `${chatId}:${rootDomain}`)).get();
-  if (!domain) return { total: entries.length, added: [] };
-  const existing = await db.select().from(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).all();
-  const seen = new Set(existing.filter((e) => e.rootDomain === rootDomain).map((e) => e.subdomain));
-  const added = [];
-  const addedIds = [];
-  const now = nowSec();
+  const initialDomain = await db.select().from(ctDomains).where(eq(ctDomains.id, `${chatId}:${rootDomain}`)).get();
+  if (!initialDomain) return { total: entries.length, added: [] };
+  return withOwnerLock(initialDomain.ownerId, async () => {
+    const domain = await db.select().from(ctDomains).where(eq(ctDomains.id, `${chatId}:${rootDomain}`)).get();
+    if (!domain) return { total: entries.length, added: [] };
+    const existing = await db.select().from(ctSubdomains).where(eq(ctSubdomains.chatId, chatId)).all();
+    const seen = new Set(existing.filter((e) => e.rootDomain === rootDomain).map((e) => e.subdomain));
+    const added = [];
+    const addedIds = [];
+    const now = nowSec();
 
-  for (const item of entries) {
-    if (seen.has(item.subdomain)) continue;
-    const id = stableSubdomainId(chatId, rootDomain, item.subdomain);
-    try {
-      await db.insert(ctSubdomains).values({ id, chatId, ownerId: domain.ownerId, rootDomain, subdomain: item.subdomain, issuer: item.issuer, status: 'new', firstSeenAt: now }).run();
-      seen.add(item.subdomain);
-      added.push(item.subdomain);
-      addedIds.push(id);
-    } catch (error) {
-      if (!/unique|constraint/i.test(String(error))) throw error;
+    for (const item of entries) {
+      if (seen.has(item.subdomain)) continue;
+      const id = stableSubdomainId(chatId, rootDomain, item.subdomain);
+      try {
+        await db.insert(ctSubdomains).values({ id, chatId, ownerId: domain.ownerId, rootDomain, subdomain: item.subdomain, issuer: item.issuer, status: 'new', firstSeenAt: now }).run();
+        seen.add(item.subdomain);
+        added.push(item.subdomain);
+        addedIds.push(id);
+      } catch (error) {
+        if (!/unique|constraint/i.test(String(error))) throw error;
+      }
     }
-  }
 
-  if (added.length) {
-    for (let i = 0; i < added.length; i += 10) await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(i, i + 10), ids: addedIds.slice(i, i + 10) });
-  }
-  return { total: entries.length, added };
+    if (added.length) {
+      for (let i = 0; i < added.length; i += 10) await tasks.enqueue('notifySubdomains', { chatId, rootDomain, subdomains: added.slice(i, i + 10), ids: addedIds.slice(i, i + 10) });
+    }
+    return { total: entries.length, added };
+  });
 }
 
 export const commands = {
