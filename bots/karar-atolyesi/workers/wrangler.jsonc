@@ -1,0 +1,21 @@
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "workers-lab-karar-atolyesi",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "assets": { "directory": "../tgcloud/app", "binding": "ASSETS", "run_worker_first": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "karar-atolyesi-myo062", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["15 3 * * *", "0 6 * * *"] },
+  "vars": {
+    "PUBLIC_URL": "https://REPLACE_WITH_WORKER_URL",
+    "BOT_USERNAME": "myo062_karar_atolyesi_bot",
+    "MENU_BUTTON_TEXT": "Atölye",
+    "ADMIN_CHAT_IDS": "",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  }
+}
