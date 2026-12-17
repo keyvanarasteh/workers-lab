@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="tg-bot" content="">
+  <meta name="tg-bot-id" content="">
+  <title>API Spec Auditor — MYO062 Studio</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">MYO062 · WPT-20 · PASSIVE &amp; FAIL-CLOSED</p>
+        <h1>API Spec Auditor</h1>
+      </div>
+      <span id="auth-pill" class="pill pill-muted">Checking auth…</span>
+    </header>
+
+    <div id="banner" class="banner" hidden></div>
+
+    <section class="kpis" aria-label="Severity summary">
+      <div class="kpi kpi-crit"><span id="k-crit">0</span><small>Critical</small></div>
+      <div class="kpi kpi-high"><span id="k-high">0</span><small>High</small></div>
+      <div class="kpi kpi-med"><span id="k-med">0</span><small>Medium</small></div>
+      <div class="kpi kpi-low"><span id="k-low">0</span><small>Low</small></div>
+      <div class="kpi kpi-scope"><span id="k-scope">0</span><small>Scopes</small></div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab active" data-tab="audit">Audit Spec</button>
+      <button type="button" class="tab" data-tab="scope">Scope</button>
+      <button type="button" class="tab" data-tab="findings">Findings</button>
+      <button type="button" class="tab" data-tab="report">Report &amp; Log</button>
+    </nav>
+
+    <main>
+      <section id="panel-audit" class="panel">
+        <div class="card">
+          <h2>Passive OpenAPI / GraphQL Audit</h2>
+          <p class="muted">100% passive OWASP API Top 10 (2023) static check. Paste a spec offline (≤14 KB in Mini App) or audit an allow-listed URL.</p>
+          <label class="field">
+            <span>Spec name</span>
+            <input id="spec-name" type="text" value="demo-api" maxlength="32" placeholder="e.g. billing-v2">
+          </label>
+          <label class="field">
+            <span>Allow-listed spec URL (optional — requires scope match)</span>
+            <input id="spec-url" type="url" placeholder="https://api.example.com/openapi.json">
+          </label>
+          <label class="field">
+            <span>Or paste OpenAPI JSON / GraphQL SDL offline</span>
+            <textarea id="spec-text" rows="8" placeholder='{"openapi":"3.0.3","info":{"title":"Sample","version":"1.0"},"paths":{...}}'></textarea>
+          </label>
+          <div class="row">
+            <button type="button" id="btn-audit" class="btn btn-primary">Run Passive Audit</button>
+            <button type="button" id="btn-demo-oa" class="btn">Demo OpenAPI</button>
+            <button type="button" id="btn-demo-gql" class="btn">Demo GraphQL</button>
+          </div>
+        </div>
+        <div id="audit-result" class="card" hidden></div>
+      </section>
+
+      <section id="panel-scope" class="panel" hidden>
+        <div class="card">
+          <h2>Authorized Scope Allow-List (Fail-Closed)</h2>
+          <p class="muted">When this list is empty, zero remote spec fetches are allowed. Private IPs and local hosts are always blocked.</p>
+          <form id="scope-form" class="row">
+            <input id="scope-pattern" type="text" placeholder="api.example.com or *.example.com" required>
+            <input id="scope-note" type="text" placeholder="Engagement note (optional)">
+            <button type="submit" class="btn btn-primary">Add Scope</button>
+          </form>
+          <ul id="scope-list" class="list"></ul>
+        </div>
+      </section>
+
+      <section id="panel-findings" class="panel" hidden>
+        <div class="card">
+          <div class="row row-between">
+            <h2>Confidential Findings</h2>
+            <select id="sev-filter" aria-label="Filter by severity">
+              <option value="all">All Severities</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <div id="findings-list" class="stack"></div>
+        </div>
+      </section>
+
+      <section id="panel-report" class="panel" hidden>
+        <div class="card">
+          <h2>Sanitized Markdown Report</h2>
+          <div class="row">
+            <select id="report-spec" aria-label="Select spec"></select>
+            <button type="button" id="btn-report" class="btn btn-primary">Generate Report</button>
+            <button type="button" id="btn-copy-report" class="btn">Copy</button>
+          </div>
+          <pre id="report-out" class="codebox">Select a spec and click Generate Report.</pre>
+        </div>
+        <div class="card">
+          <h2>Audit Log (Recent Actions)</h2>
+          <ul id="audit-log-list" class="list"></ul>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

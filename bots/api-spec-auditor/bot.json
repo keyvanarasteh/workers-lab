@@ -1,0 +1,37 @@
+{
+  "id": "WPT-20",
+  "slug": "api-spec-auditor",
+  "name": "API Spec Auditor",
+  "course": "MYO062",
+  "author": {
+    "name": "Rauf Fatih Kaya",
+    "github": "RFKaya"
+  },
+  "summary": "Scope-gated, 100% passive OpenAPI 3.x / Swagger 2.0 & GraphQL OWASP API Security Top 10 (2023) auditor with versioned spec drift diffing and Mini App workbench.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "kv", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": [
+    "roe",
+    "studio",
+    "scope_add",
+    "scope_list",
+    "scope_del",
+    "spec_add",
+    "spec_list",
+    "spec_del",
+    "audit",
+    "findings",
+    "diff",
+    "report",
+    "auditlog"
+  ],
+  "dataStored": [
+    "asa_scopes table (owner_id, pattern, note, created_at) — cleared by /forget",
+    "asa_specs table (owner_id, name, source_url, spec_kind, last_hash, last_run_at) — cleared by /forget",
+    "asa_snapshots table (owner_id, spec_name, spec_hash, summary_json, created_at) — cleared by /forget and 30d cleanup",
+    "asa_findings table (owner_id, spec_name, rule_id, owasp, severity, endpoint, status) — cleared by /forget and 30d cleanup",
+    "asa_audit_log table (owner_id, actor_id, action, target, outcome, created_at) — cleared by /forget and 30d cleanup",
+    "CACHE KV key asa:report:<ownerId>:<specName> (1h TTL, on-demand sanitized Markdown report cache)"
+  ],
+  "videoUrl": "https://drive.google.com/file/d/12JFGP-uFcc6CY1hucFfDrNzV_0H9ETZr/view?usp=sharing"
+}

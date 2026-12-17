@@ -1,0 +1,10 @@
+{
+  "id": "WPT-20",
+  "name": "Rauf Fatih Kaya",
+  "github": "RFKaya",
+  "course": "MYO062",
+  "slug": "api-spec-auditor",
+  "note": "API Spec Auditor — scope-gated passive OpenAPI/GraphQL & OWASP API Top 10 auditor with spec drift diffing. Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/80",
+  "status": "in-progress",
+  "date": "2026-12-14"
+}
