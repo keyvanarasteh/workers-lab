@@ -139,8 +139,12 @@ test('ct-ip-reputation-monitor: RDAP parser, HTML-escaped alert, and forget wipe
     enqueue: async () => {},
   } as unknown as TaskContext;
 
-  await sendCtAlert({ chatId: 42, rootDomain: 'example.org', subdomains: ['<b>x</b>.example.org'] }, taskCtx);
+  const longRootDomain = `${'r'.repeat(60)}.org`;
+  await sendCtAlert({ chatId: 42, rootDomain: longRootDomain, rootDomainId: 123, subdomains: ['<b>x</b>.example.org'] }, taskCtx);
   assert.match(String(sent[0]?.text ?? ''), /&lt;b&gt;x&lt;\/b&gt;\.example\.org/);
+  const alertKeyboard = sent[0]?.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> };
+  assert.equal(alertKeyboard.inline_keyboard[0]?.[0]?.callback_data, 'ct:ackdom:123');
+  assert.ok(alertKeyboard.inline_keyboard[0]?.[0]?.callback_data.length <= 64);
 
   const statements: Array<{ sql: string; binds: unknown[] }> = [];
   const rows = [

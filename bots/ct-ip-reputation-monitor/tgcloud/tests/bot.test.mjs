@@ -77,3 +77,21 @@ test('non-admin /domain is refused; private /ip is refused; allow-listed CT poll
   assert.equal(await db.$count(ctIpLookups, (row) => row.userId === 43), 1);
   assert.equal(await db.$count(ctIpQuotas, (row) => row.userId === 43), 1);
 });
+
+test('long root domains and subdomains use complete stored callback IDs', async () => {
+  await kv.set('admin:ids', [42]);
+  const rootDomain = `${'r'.repeat(60)}.org`;
+  const subdomain = `api.${rootDomain}`;
+  const id = 'a'.repeat(32);
+  await db.insert(ctSubdomains).values({ id, chatId: 42, rootDomain, subdomain, issuer: 'test', status: 'new', firstSeenAt: 1 }).run();
+
+  await bot.message(msg('/subdomains', 42));
+  const keyboard = sent()[sent().length - 1].reply_markup.inline_keyboard;
+  assert.equal(keyboard[0][0].callback_data, `ct:ack:${id}`);
+  assert.equal(keyboard[0][1].callback_data, `ct:flag:${id}`);
+  assert.ok(keyboard[0][0].callback_data.length <= 64);
+
+  await bot.callbackQuery({ id: 'cb-long', from: { id: 42 }, message: { chat: { id: 42 } }, data: `ct:ack:${id}` });
+  const row = await db.select().from(ctSubdomains).where((entry) => entry.id === id).get();
+  assert.equal(row.status, 'acked');
+});
