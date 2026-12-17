@@ -1,0 +1,39 @@
+{
+  "id": "WPT-20",
+  "slug": "bundle-lens",
+  "name": "BundleLens",
+  "course": "MYO062",
+  "author": {
+    "name": "Arda Demiralp",
+    "github": "aardademiralp"
+  },
+  "summary": "Scope-gated client-side JS bundle, sourcemap, entropy-assisted masked secret and DOM-XSS sink auditor with SHA-256 drift alerts.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "d1",
+    "kv",
+    "queues",
+    "cron",
+    "callbacks",
+    "endpoints"
+  ],
+  "commands": [
+    "scope",
+    "scan",
+    "watch",
+    "unwatch",
+    "targets",
+    "findings",
+    "audit"
+  ],
+  "dataStored": [
+    "bl_scope table (domain, added_by, created_at) — cleared by /forget",
+    "bl_targets table (chat_id, url, host, added_by, last_sha256, sourcemap_url, drift_count, last_scanned_at) — cleared by /forget",
+    "bl_findings table (target_id, chat_id, url, category, rule_id, severity, line_no, masked_preview, created_at; 30d retention) — cleared by /forget",
+    "bl_audit_log table (hashed actor_id u:<8-hex>, chat_id, action, target, outcome, created_at; 30d retention) — cleared by /forget",
+    "CACHE KV keys bl:drift:<id>:<hash> (24h TTL alert dedup, never written per request)"
+  ]
+}
