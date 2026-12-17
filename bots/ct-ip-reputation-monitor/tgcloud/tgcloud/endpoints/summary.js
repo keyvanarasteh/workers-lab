@@ -4,7 +4,8 @@ import { ctDomains, ctIpLookups, ctSubdomains } from '../schema.js';
 import { requireAdmin } from '../lib/engine/admin.js';
 
 export default async function summary(_input, ctx) {
-  const userId = ctx?.initData?.user?.id;\n  const chatId = ctx?.initData?.chat?.id ?? userId;
+  const userId = ctx?.initData?.user?.id;
+  const chatId = ctx?.initData?.chat?.id ?? userId;
   if (!userId) return { error: 'Unauthorized' };
   await requireAdmin(userId);
 
