@@ -59,7 +59,9 @@ Yalnızca onaylı laboratuvar grubunda ve kurgusal içerikle çalışılır. Dı
 | `ka_dispatch` / `deliveries` | Tekrarlanan zamanlama çalışmasını önlemek için bugün ve dünün gün numarası. |
 | Ortak motor | Telegram yönlendirme kimliği, son kullanım zamanı, oturum, kısa süreli sayaçlar ve güncelleme numarası. Ad, soyad ve kullanıcı adı girişte çıkarılır. Engellenmemiş pasif kullanıcılar 30 gün sonra temizlenir. tgcloud KV yalnızca yönetici listesi ve varsa Mini App adresi içindir. |
 
-`/forget` onaylandığında yöneticinin ayarları ve kişiye bağlı tekrar kayıtları silinir. Kimliksiz sayaçlar bir kişiye geri bağlanıp ayrıştırılamaz. Kurulum yetkileri bot sahibinin kontrolündedir. Telegram'ın kendi sohbet geçmişi bot veritabanından bağımsızdır. Ortak motor çalışma günlüklerinde teknik kimlikler bulunabildiğinden kanıt videosunda yalnızca gerekli bölümler gösterilir.
+`/forget` özel sohbette onaylandığında yöneticinin ayarları, kişiye bağlı tekrar kayıtları ve hız sayaçları silinir. tgcloud onayı yalnız isteği yapan kişinin son isteminde beş dakika geçerlidir. Kişisel kayıtlar silindikten sonra kimliksiz toplamlar korunur. Kurulum yetkileri bot sahibinin kontrolündedir. Telegram'ın kendi sohbet geçmişi bot veritabanından bağımsızdır. Ortak motor çalışma günlüklerinde teknik kimlikler bulunabildiğinden kanıt videosunda yalnızca gerekli bölümler gösterilir.
+
+tgcloud yazma işlemi tamamlanana kadar önbellek geçici olarak rastgele bir sonuç satırı numarası tutar. Yanıt kaybolursa tekrar denemesi aynı satırı kullanır. İşlem başarıyla sonuçlandığında bu numaranın yerine yalnızca tekrar işareti yazılır. Workers tarafında puan ve tekrar kaydı tek D1 işleminde eklenir. Arada silme onayı gelip isteğin hız sayacını kaldırırsa iki yazma da atlanır.
 
 ## Kurulum ve test
 
@@ -97,3 +99,5 @@ Erişim geldiğinde yerel süreci durdur. `tgcloud/` içinde `npx tgcloud login`
 ## Sınırlar
 
 Hız sayaçları ve tgcloud tekrar kontrolü cache silinirse erken sıfırlanabilir. Ekip özeti yalnızca bir alıştırma göstergesidir. Küçük gruplarda oranlar kolay değişebilir. 30 günlük tgcloud sorgusu laboratuvar ölçeğindeki gruplar için tasarlandı. Kapalı yerel süreçte kaçırılan zamanlamalar telafi edilmez.
+
+Workers ortak motoru webhook isteğini arka plandaki işlem bitmeden yanıtlar ve aynı güncelleme numarasını ikinci kez işlemez. Geçici bir kesintide kullanıcı aynı komutu yeniden gönderebilir. Hatırlatma görevleri alıcıyı ve ayarı gönderimden hemen önce yeniden kontrol eder.

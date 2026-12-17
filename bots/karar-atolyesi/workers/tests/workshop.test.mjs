@@ -89,6 +89,13 @@ test('WPT-09 | bot and app share atomic scoring and protected summary',async()=>
   assert.doesNotMatch(messages.at(-1).text,/Ekip hazırlığı/);
   await deliver(3,{message:message('/readiness',8)});
   assert.match(messages.at(-1).text,/1 \/ 1/);
+  // Reproduce a deletion committed between rate limiting and the D1 answer batch.
+  sql.exec(`CREATE TEMP TRIGGER rewind AFTER UPDATE ON counters WHEN new.key='app:7'
+    BEGIN DELETE FROM counters WHERE key='app:7'; DELETE FROM ka_claims WHERE member=7; END`);
+  const stale=await (await app({action:'answer',id:'qr.ik',choice:0})).json();
+  assert.equal(stale.result.counted,false);
+  assert.equal(get('SELECT * FROM ka_claims'),undefined);
+  assert.equal(get('SELECT count(*) AS n FROM ka_totals').n,1);
 });
 test('WPT-09 | admin builder, no arbitrary recipients and at most once cron',async()=>{
   await deliver(1,{message:message('/build mfa finans')});
@@ -102,6 +109,11 @@ test('WPT-09 | admin builder, no arbitrary recipients and at most once cron',asy
   const before=messages.length;
   for(let n=0;n<2;n++){await worker.scheduled({cron:'0 6 * * *'},env,ctx);await Promise.all(pending.splice(0));}
   assert.equal(messages.length,before+1);assert.equal(messages.at(-1).chat_id,8);
+  sql.exec(`DELETE FROM ka_dispatch;
+    CREATE TEMP TRIGGER revoke AFTER INSERT ON ka_dispatch
+    BEGIN DELETE FROM ka_settings WHERE name='reminder'; END`);
+  await worker.scheduled({cron:'0 6 * * *'},env,ctx);await Promise.all(pending.splice(0));
+  assert.equal(messages.length,before+1);
   await deliver(5,{callback_query:{id:'q',from:sender(8),message:message('forget',8),data:'forget:yes'}});
   assert.equal(get('SELECT count(*) AS n FROM ka_settings').n,0);
 });

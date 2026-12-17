@@ -22,7 +22,7 @@ export const workshop:Endpoint = async (input,c) => {
   const op = parseAction(input);
   if (!op) throw new HttpError(400,'Geçersiz istek.');
   if (op.action === 'deck') return { cards: deck((await read(db, 'focus'))?.value) };
-  return { ...op.result, counted: await record(db,c.user.id,op.result) };
+  return { ...op.result, counted: await record(db,c.user.id,op.result,'app') };
 };
 
 export const remind:Schedule = async c => {
@@ -31,7 +31,10 @@ export const remind:Schedule = async c => {
   if (!job || job.updated <= day()-90 || job.value !== String(weekday())) return;
   if (!list(c.env.ADMIN_CHAT_IDS).includes(String(job.owner))) return;
   const claim = await db.prepare('INSERT OR IGNORE INTO ka_dispatch(day) VALUES(?)').bind(day()).run();
-  if (claim.meta.changes === 1) await c.api.sendMessage({chat_id: job.target, text: tip});
+  if (claim.meta.changes !== 1) return;
+  const current = await read(db, 'reminder');
+  if (!current || current.target !== job.target || current.owner !== job.owner || current.value !== job.value) return;
+  await c.api.sendMessage({chat_id: job.target, text: tip});
 };
 
 const allowed = new Set(['start','help','app','privacy','forget','scenarios','readiness','build','remind_team','ping']);
@@ -55,6 +58,10 @@ export default defineModule({
       if (!c.userId) return;
       if (c.kind === 'message') {
         const cmd = parseCommand(c.text, c.env.BOT_USERNAME);
+        if (cmd?.name === 'forget' && (!c.isPrivate || c.userId !== c.chatId)) {
+          await c.reply(privateOnly);
+          return;
+        }
         if (!cmd || !allowed.has(cmd.name)) {
           if (c.isPrivate) await c.reply('Bu işlem desteklenmiyor. /scenarios ile başla.');
           return;
@@ -80,7 +87,7 @@ export default defineModule({
       const m = /^([a-z]+\.[a-z]+):([0-2])$/.exec(rest);
       const result = m && grade(m[1],Number(m[2]));
       if (!result || !c.userId) return c.answer('Geçersiz karar.');
-      const counted = await record(c.env.DB,c.userId,result);
+      const counted = await record(c.env.DB,c.userId,result,'callback_query');
       return c.replyWithKeyboard(formatResult(result,counted),repeat);
     });
     r.onCommand('readiness', guarded(ownerOnly(), async c =>

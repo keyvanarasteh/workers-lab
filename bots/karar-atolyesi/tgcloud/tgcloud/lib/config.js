@@ -1,5 +1,6 @@
-import { kv } from 'sdk';
-import { createBot } from './engine/bot.js';
+import { api, cache, kv } from 'sdk';
+import { createBot, parseCommand, send } from './engine/bot.js';
+import { UserError } from './engine/validate.js';
 import { requireAdmin } from './engine/admin.js';
 import { inlineKeyboard } from './engine/keyboard.js';
 import { menu, question, grade, repeat, formatResult, build, buildHelp, remindHelp, privacy, weekdays } from './lesson.js';
@@ -41,7 +42,7 @@ export const commands = {
   ping: {description: 'Bağlantıyı doğrula', run: ({reply}) => reply('Karar Atölyesi hazır. /scenarios ile başla.')},
 };
 
-export const bot = createBot({
+const core = createBot({
   title: 'Karar Atölyesi · MYO062', commands, privacyLines: [privacy], forgetHooks: [forget],
   callbacks: {
     'case:': async ({query, userId, chatId, rest, reply}) => {
@@ -59,3 +60,32 @@ export const bot = createBot({
     },
   },
 });
+
+const ownChat = (chat, from) => chat?.type === 'private' && !!from?.id && chat.id === from.id;
+export const bot = {
+  async message(msg) {
+    if (parseCommand(msg?.text)?.name !== 'forget') return core.message(msg);
+    if (!ownChat(msg.chat, msg.from)) return msg.chat && send(msg.chat.id, privateOnly);
+    const prompt = await core.message(msg);
+    if (prompt?.message_id) {
+      await cache.set('forget:' + msg.from.id, prompt.message_id, {ttl:300});
+    }
+    return prompt;
+  },
+  async callbackQuery(query) {
+    const answer = text => api.answerCallbackQuery({callback_query_id:query.id, text, show_alert:true});
+    if (query.data === 'forget:confirm') {
+      if (!ownChat(query.message?.chat, query.from) || !query.message.message_id ||
+          await cache.get('forget:' + query.from.id) !== query.message.message_id) {
+        return answer('Özel sohbette yeniden /forget yaz.');
+      }
+    }
+    try {
+      return await core.callbackQuery(query);
+    } catch (error) {
+      if (!(error instanceof UserError)) throw error;
+      if (query.data === 'forget:confirm') return answer(error.message);
+      return send(query.from.id, error.message);
+    }
+  },
+};

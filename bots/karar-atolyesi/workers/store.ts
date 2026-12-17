@@ -9,17 +9,21 @@ export function save(db:D1Database, name:string, owner:number, target:number, va
     .bind(name, owner, target, value, day()).run();
 }
 
-export async function record(db:D1Database, member:number, result:Result) {
+export async function record(db:D1Database, member:number, result:Result, source:'app'|'callback_query') {
   // D1 batch is a transaction. The counter changes only if the unique claim is absent.
   const today = day();
+  // Both transports already passed rateLimit. A concurrent /forget removes that
+  // request's counter. Check it in the same transaction as both writes.
+  const counter = source + ':' + member;
   const commands = [
     db.prepare(`INSERT INTO ka_totals(day,topic,total,safe)
-      SELECT ?,?,1,? WHERE NOT EXISTS
+      SELECT ?,?,1,? WHERE EXISTS (SELECT 1 FROM counters WHERE key=?) AND NOT EXISTS
         (SELECT 1 FROM ka_claims WHERE day=? AND member=? AND topic=?)
       ON CONFLICT(day,topic) DO UPDATE SET total=total+1, safe=safe+excluded.safe`)
-      .bind(today,result.key,Number(result.correct),today,member,result.key),
-    db.prepare('INSERT OR IGNORE INTO ka_claims(day,member,topic) VALUES(?,?,?)')
-      .bind(today,member,result.key),
+      .bind(today,result.key,Number(result.correct),counter,today,member,result.key),
+    db.prepare(`INSERT OR IGNORE INTO ka_claims(day,member,topic)
+      SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM counters WHERE key=?)`)
+      .bind(today,member,result.key,counter),
   ];
   const [, claim] = await db.batch(commands);
   return claim?.meta.changes === 1;
