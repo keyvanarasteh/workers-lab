@@ -1,0 +1,39 @@
+{
+  "id": "WRK-30",
+  "slug": "egress-gate",
+  "name": "Egress Gate",
+  "course": "BGT207",
+  "author": {
+    "name": "Baha Furkan Yıldız",
+    "github": "bfurkanyildiz"
+  },
+  "summary": "Fail-closed worker egress firewall and DNS exfiltration detector with weighted cost quotas, automatic client quarantine, and interactive Telegram remediation on Workers and tgcloud.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "d1",
+    "kv",
+    "queues",
+    "cron",
+    "callbacks",
+    "endpoints",
+    "miniapp",
+    "schedule"
+  ],
+  "commands": [
+    "check",
+    "allow",
+    "quarantine",
+    "alerts"
+  ],
+  "dataStored": [
+    "egress_rules (domain, action, expires_at, created_by, created_at) — admin policy rules",
+    "egress_quarantine (client_id, reason, score, quarantined_at, expires_at) — active client quarantines, user entry cleared by /forget",
+    "egress_decisions (id, user_id, client_id, target, host, verdict, reason, entropy, exfil_score, cost, dns_ips, created_at) — 14-day audit log, cleared by /forget",
+    "egress_alerts (chat_id, created_at) — subscribed admin alert chats, cleared by /forget",
+    "counters (key, win, hits) — 15-minute D1 weighted cost windows (tgcloud uses cache.incr)"
+  ],
+  "notes": "Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/96"
+}
