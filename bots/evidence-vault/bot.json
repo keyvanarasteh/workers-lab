@@ -1,0 +1,49 @@
+{
+  "id": "WPT-08",
+  "slug": "evidence-vault",
+  "name": "Evidence Vault",
+  "course": "MYO062",
+  "author": {
+    "name": "Ufuk Babasız",
+    "github": "ufuk888"
+  },
+  "summary": "Scope-gated pentest evidence vault: SHA-256 sealing, a hash-chained chain of custody, recipient-approved custody transfers, signed expiring reviewer links and an append-only audit log, on Workers and Telegram Serverless.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "d1",
+    "kv",
+    "queues",
+    "cron",
+    "callbacks",
+    "endpoints",
+    "miniapp",
+    "schedule"
+  ],
+  "commands": [
+    "engagement",
+    "scope_add",
+    "scope_remove",
+    "scope",
+    "seal",
+    "upload",
+    "note",
+    "evidence",
+    "verify_custody",
+    "transfer",
+    "share",
+    "audit_log"
+  ],
+  "dataStored": [
+    "Workers D1 ev_engagements, ev_scope (engagement code, scope entries, admin id) — /forget and 90-day retention",
+    "Workers D1 ev_items, ev_custody (evidence id, target label, SHA-256, holder, hash-chained custody links) — /forget and retention",
+    "Workers D1 ev_transfers (24 h), ev_links (5–60 min reviewer links), ev_audit (actor id, action, target, outcome) — /forget and retention",
+    "Workers KV ev:blob:<id> uploaded evidence bytes (max 5 MB), expire with the retention period",
+    "Workers D1 ev_forgets (admin id + time, 1 day: stops uploads in flight after /forget), ev_purge (random blob ids of forgotten files until the nightly KV delete)",
+    "tgcloud schema.js ev_engagements, ev_scope, ev_items, ev_custody, ev_transfers, ev_audit (digests only, no files or note texts) — /forget and 90-day cleanup",
+    "tgcloud kv admin:ids (set by tasks/setup), cache rl:* rate-limit counters (10 min)"
+  ],
+  "videoUrl": "https://youtu.be/GrnyAie2sbQ"
+}
