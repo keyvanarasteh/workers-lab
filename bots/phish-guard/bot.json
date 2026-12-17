@@ -1,0 +1,47 @@
+{
+  "id": "WRK-07",
+  "slug": "phish-guard",
+  "name": "Phish Guard",
+  "course": "BGT207",
+  "author": {
+    "name": "Ufuk Babasız",
+    "github": "ufuk888"
+  },
+  "summary": "Phishing link checker that never opens the link, k-anonymity password breach check hashed on the device, and a phishing-awareness quiz Mini App, with user reports, admin block/allow lists and a daily OpenPhish snapshot, on Workers and Telegram Serverless.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "d1",
+    "kv",
+    "queues",
+    "cron",
+    "callbacks",
+    "endpoints",
+    "miniapp",
+    "schedule"
+  ],
+  "commands": [
+    "check",
+    "report",
+    "breach",
+    "breach_sha1",
+    "quiz",
+    "tips",
+    "block",
+    "allow",
+    "unblock",
+    "stats",
+    "feed_refresh"
+  ],
+  "dataStored": [
+    "Workers D1 pg_checks (user id, host, verdict, score — never the full URL) — /forget and 30-day retention",
+    "Workers D1 pg_reports (reporter id, host, status), pg_quiz (user id, score), pg_subs (chat id, language) — /forget",
+    "Workers D1 pg_lists (admin block/allow hosts), pg_feed (OpenPhish hosts, 7 days) — no personal data",
+    "Workers KV pg:feed:meta (feed size and refresh time, one write a day)",
+    "tgcloud schema.js pg_checks, pg_reports, pg_quiz, pg_subs, pg_lists, pg_feed (same rules) — /forget and 30-day cleanup",
+    "tgcloud kv admin:ids and app:url (set by tasks/setup), cache rl:* rate-limit counters",
+    "Never stored: passwords, password hashes, full URLs"
+  ]
+}

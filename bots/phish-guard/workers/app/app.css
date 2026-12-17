@@ -1,0 +1,16 @@
+body { font: 15px/1.5 system-ui, sans-serif; margin: 0; color: var(--tg-theme-text-color, #111); background: var(--tg-theme-bg-color, #fff); }
+main { max-width: 560px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 20px; margin: 0 0 12px; }
+nav { display: flex; gap: 6px; margin-bottom: 12px; }
+nav button { flex: 1; }
+button { font: inherit; padding: 8px 12px; border: 0; border-radius: 8px; cursor: pointer;
+  background: var(--tg-theme-secondary-bg-color, #eee); color: var(--tg-theme-text-color, #111); }
+button.on, form button { background: var(--tg-theme-button-color, #2a7ae2); color: var(--tg-theme-button-text-color, #fff); }
+form { display: flex; gap: 6px; }
+input { flex: 1; min-width: 0; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid #8884;
+  background: var(--tg-theme-bg-color, #fff); color: inherit; }
+.out { margin: 12px 0; white-space: pre-wrap; }
+.row { display: flex; gap: 6px; } .row button { flex: 1; }
+.danger { color: #d33; } .suspicious { color: #c80; } .clean { color: #2a2; }
+.muted { opacity: .7; font-size: 13px; }
+ul { padding-left: 18px; margin: 6px 0; }

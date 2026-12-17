@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- "workers": POST /tg/api/<name> with the signed init data; "tgcloud": Telegram.WebApp.Serverless.call -->
+  <meta name="tg-api" content="tgcloud">
+  <title>Phish Guard</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>🛡️ Phish Guard</h1>
+    <nav>
+      <button data-tab="link" class="on" data-i18n="tab_link">Link</button>
+      <button data-tab="pass" data-i18n="tab_pass">Şifre</button>
+      <button data-tab="quiz" data-i18n="tab_quiz">Quiz</button>
+    </nav>
+
+    <section id="link">
+      <p data-i18n="link_help"></p>
+      <form id="link-form">
+        <input id="url" type="text" inputmode="url" autocomplete="off" maxlength="2048" placeholder="https://…">
+        <button type="submit" data-i18n="check">Kontrol et</button>
+      </form>
+      <div id="link-out" class="out"></div>
+    </section>
+
+    <section id="pass" hidden>
+      <p data-i18n="pass_help"></p>
+      <form id="pass-form">
+        <input id="pw" type="password" autocomplete="off" maxlength="256">
+        <button type="submit" data-i18n="check">Kontrol et</button>
+      </form>
+      <div id="pass-out" class="out"></div>
+    </section>
+
+    <section id="quiz" hidden>
+      <div id="q" class="out"></div>
+      <div class="row">
+        <button id="say-phish" data-i18n="phish">🎣 Oltalama</button>
+        <button id="say-legit" data-i18n="legit">✅ Gerçek</button>
+      </div>
+      <div id="q-out" class="out"></div>
+      <button id="next" data-i18n="next">Sonraki soru</button>
+    </section>
+
+    <p id="status" class="muted"></p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
