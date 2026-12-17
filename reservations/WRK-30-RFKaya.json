@@ -1,0 +1,10 @@
+{
+  "id": "WRK-30",
+  "name": "Rauf Fatih Kaya",
+  "github": "RFKaya",
+  "course": "BGT207",
+  "slug": "fw-change-gate",
+  "note": "Firewall Change Gate — risk-scored firewall change-control, four-eyes approval & TTL rule expiry gate. Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/83",
+  "status": "in-progress",
+  "date": "2026-12-14"
+}
