@@ -1,0 +1,42 @@
+{
+  "id": "WPT-09",
+  "slug": "karar-atolyesi",
+  "name": "Karar Atölyesi",
+  "course": "MYO062",
+  "author": {
+    "name": "Tuğba Soğanlı",
+    "github": "niltuvba-dotcom"
+  },
+  "summary": "Six fictional awareness cases in Telegram and a Mini App with a guided builder, anonymous team metrics and weekly practice reminders.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "d1",
+    "miniapp",
+    "callbacks",
+    "cron",
+    "endpoints",
+    "schedule"
+  ],
+  "commands": [
+    "start",
+    "help",
+    "scenarios",
+    "app",
+    "build",
+    "readiness",
+    "remind_team",
+    "privacy",
+    "forget",
+    "ping"
+  ],
+  "dataStored": [
+    "Workers ka_totals and tgcloud results hold anonymous daily decisions by topic for 30 days. No employee name, address, credential or answer text.",
+    "Workers ka_claims and tgcloud decision cache temporarily suppress duplicate answers by user and topic. /forget clears user state.",
+    "ka_settings / settings hold an admin-selected topic and an optional Telegram chat reminder for up to 90 days. /forget removes owner settings.",
+    "ka_dispatch / deliveries store only a UTC day for at-most-once reminders. tgcloud KV holds setup admin IDs and app URL.",
+    "Workers engine users, sessions, counters and seen_updates hold routing IDs, state and abuse controls. Display fields are removed before tracking. /forget removes personal rows."
+  ]
+}
