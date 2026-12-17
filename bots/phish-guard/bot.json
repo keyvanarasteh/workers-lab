@@ -1,0 +1,26 @@
+{
+  "id": "WRK-07",
+  "slug": "phish-guard",
+  "name": "Phish Guard",
+  "course": "BGT207",
+  "author": {
+    "name": "Your Name",
+    "github": "ufuk888"
+  },
+  "summary": "Short one-sentence description of what your bot does.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "kv",
+    "cron",
+    "callbacks"
+  ],
+  "commands": [
+    "ping"
+  ],
+  "dataStored": [
+    "phish_guard_items table (chat_id, created_at) — cleared by /forget"
+  ]
+}
