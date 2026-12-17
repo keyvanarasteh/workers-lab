@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { db, kv, onFetch, queued, reset, sent } from '../../../../workers-engine-tgcloud/testing/register.mjs';
+import { cache, db, kv, onFetch, queued, reset, sent } from '../../../../workers-engine-tgcloud/testing/register.mjs';
 
 const { bot, syncDomain } = await import('../tgcloud/lib/config.js');
 const { validatePublicIp } = await import('../tgcloud/lib/ct.js');
@@ -133,4 +133,26 @@ test('concurrent CT scans enqueue only the alert from the insert that wins', asy
   } finally {
     db.insert = originalInsert;
   }
+});
+
+test('a delayed RDAP failure cannot overwrite a successful cached report', async () => {
+  let requests = 0;
+  onFetch(async (url) => {
+    if (!String(url).includes('rdap.org')) return undefined;
+    requests++;
+    if (requests === 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return undefined;
+    }
+    return { name: 'Fast Registry', country: 'US', handle: 'NET-8-8-8-0' };
+  });
+
+  const outcomes = await Promise.allSettled([
+    bot.message(msg('/ip 8.8.8.8', 42)),
+    bot.message(msg('/ip 8.8.8.8', 42)),
+  ]);
+  const report = await cache.get('ct:ip:8.8.8.8');
+  assert.equal(requests, 2);
+  assert.equal(outcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
+  assert.equal(report.org, 'Fast Registry');
 });

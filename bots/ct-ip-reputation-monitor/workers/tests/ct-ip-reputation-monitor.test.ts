@@ -132,6 +132,7 @@ test('ct-ip-reputation-monitor: an unavailable RDAP lookup refunds the reserved 
   const bot = createBot([basics, ctModule]);
   const { core, api } = fakeCore();
   const statements: Array<{ sql: string; binds: unknown[] }> = [];
+  let cacheWrites = 0;
   const mockDb = {
     prepare(sql: string) {
       return { bind(...binds: unknown[]) {
@@ -149,10 +150,11 @@ test('ct-ip-reputation-monitor: an unavailable RDAP lookup refunds the reserved 
     await handleMessage(bot.registry, fakeMessage('/ip 1.1.1.1'), {
       ...core,
       bot,
-      env: { ...core.env, DB: mockDb, CACHE: { get: async () => null, put: async () => {} } as unknown as KVNamespace },
+      env: { ...core.env, DB: mockDb, CACHE: { get: async () => null, put: async () => { cacheWrites++; } } as unknown as KVNamespace },
     });
     assert.ok(statements.some((statement) => statement.sql.includes('count = MAX(0, count - 1)') && statement.binds[0] === 42));
     assert.ok(!statements.some((statement) => statement.sql.includes('INSERT INTO ct_ip_lookups')));
+    assert.equal(cacheWrites, 0, 'an unavailable RDAP report is not cached');
     assert.match(String(api.sent()[0]?.text ?? ''), /quota was refunded/i);
   } finally {
     globalThis.fetch = realFetch;
