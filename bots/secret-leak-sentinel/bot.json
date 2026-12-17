@@ -1,0 +1,36 @@
+{
+  "id": "WRK-11",
+  "slug": "secret-leak-sentinel",
+  "name": "Public Repo Secret-Leak Sentinel & Signed Relay",
+  "course": "BGT207",
+  "author": {
+    "name": "Batuhan Seydi Çelik",
+    "github": "Bthn-celik"
+  },
+  "summary": "Receives HMAC-SHA256 verified GitHub push webhooks for public repositories, scans diffs for leaked secrets, and relays signed Telegram alerts via Service Binding with replay protection.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "kv",
+    "d1",
+    "queues",
+    "cron",
+    "callbacks",
+    "endpoints",
+    "service-binding"
+  ],
+  "commands": [
+    "status",
+    "alerts",
+    "subscribe",
+    "unsubscribe"
+  ],
+  "dataStored": [
+    "sentinel_alerts table in D1 (masked matches & commit metadata; purged after 30 days by nightly cleanup)",
+    "sentinel_subscribers table in D1 (subscribed chat_id; cleared by /forget)",
+    "KV replay-protection keys sentinel:delivery:* (24h TTL) and sentinel:nonce:* (10m TTL)",
+    "tgcloud users and alerts tables (user_id, first_name, masked alerts; cleared by /forget)"
+  ]
+}
