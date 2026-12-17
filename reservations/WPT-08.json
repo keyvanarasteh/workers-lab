@@ -1,0 +1,10 @@
+{
+  "id": "WPT-08",
+  "name": "Ufuk Babasız",
+  "github": "ufuk888",
+  "course": "MYO062",
+  "slug": "evidence-vault",
+  "note": "MYO062 WPT-08: Evidence Vault — scope-gated SHA-256 sealing, hash-chained chain of custody, recipient-approved transfers, signed expiring reviewer links and an append-only audit log on Workers and tgcloud.",
+  "status": "pr-open",
+  "date": "2026-12-17"
+}

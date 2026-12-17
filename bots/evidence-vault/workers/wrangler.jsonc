@@ -1,0 +1,46 @@
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "workers-lab-evidence-vault",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "assets": {
+    "directory": "../../../workers-engine/app",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "evidence-vault-db",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "REPLACE_WITH_KV_ID"
+    }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "TASKS", "queue": "evidence-vault-tasks" }
+    ],
+    "consumers": [
+      { "queue": "evidence-vault-tasks", "max_batch_size": 10, "max_retries": 0 }
+    ]
+  },
+  "triggers": {
+    "crons": ["0 3 * * *"]
+  },
+  "vars": {
+    "PUBLIC_URL": "https://workers-lab-evidence-vault.workers-lab-evidence-vault-workers.workers.dev",
+    "BOT_USERNAME": "ufuk_evidence_vault_bot",
+    "ADMIN_CHAT_IDS": "5895774681",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "RETENTION_DAYS": "90"
+  }
+}
