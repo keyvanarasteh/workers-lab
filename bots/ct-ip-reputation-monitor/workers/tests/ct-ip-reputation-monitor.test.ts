@@ -97,7 +97,11 @@ test('ct-ip-reputation-monitor: syncDomainCt diffs new subdomains and enqueues a
 });
 
 test('ct-ip-reputation-monitor: quota is atomic and scoped by user and UTC day', async () => {
-  const counts = new Map<string, number>();
+  const counts = new Map<string, number>([
+    ['42:2026-12-16', 7],
+    ['43:2026-12-16', 3],
+    ['42:2026-12-17', 12],
+  ]);
   const mockDb = {
     prepare(_sql: string) {
       return { bind(...binds: unknown[]) {
@@ -111,10 +115,16 @@ test('ct-ip-reputation-monitor: quota is atomic and scoped by user and UTC day',
       } };
     },
   } as unknown as D1Database;
-  assert.equal((await consumeDailyIpQuota(mockDb, 42, '2026-12-16')).remaining, 19);
-  assert.equal((await consumeDailyIpQuota(mockDb, 43, '2026-12-16')).remaining, 19);
-  assert.equal((await consumeDailyIpQuota(mockDb, 42, '2026-12-17')).remaining, 19);
-  for (let i = 0; i < DAILY_IP_QUOTA - 1; i++) await consumeDailyIpQuota(mockDb, 42, '2026-12-16');
+  assert.deepEqual(await consumeDailyIpQuota(mockDb, 42, '2026-12-16'), { used: 8, remaining: 12 });
+  assert.deepEqual(await consumeDailyIpQuota(mockDb, 43, '2026-12-16'), { used: 4, remaining: 16 });
+  assert.deepEqual(await consumeDailyIpQuota(mockDb, 42, '2026-12-17'), { used: 13, remaining: 7 });
+  assert.equal(counts.get('42:2026-12-16'), 8);
+  assert.equal(counts.get('43:2026-12-16'), 4);
+  assert.equal(counts.get('42:2026-12-17'), 13);
+  for (let i = 0; i < DAILY_IP_QUOTA - 8; i++) await consumeDailyIpQuota(mockDb, 42, '2026-12-16');
+  assert.equal(counts.get('42:2026-12-16'), DAILY_IP_QUOTA);
+  assert.equal(counts.get('43:2026-12-16'), 4, 'another user keeps an independent daily count');
+  assert.equal(counts.get('42:2026-12-17'), 13, 'the next UTC day keeps an independent count');
   await assert.rejects(() => consumeDailyIpQuota(mockDb, 42, '2026-12-16'), /quota exceeded/i);
 });
 
