@@ -1,0 +1,32 @@
+{
+  "id": "WPT-20",
+  "slug": "roe-recon-ledger",
+  "name": "RoE Recon Ledger",
+  "course": "MYO062",
+  "author": {
+    "name": "Erbay Aydoğan",
+    "github": "Erbay-Aydogan-BGT"
+  },
+  "summary": "Fail-closed Rules of Engagement (RoE) scope enforcement bot correlating passive Certificate Transparency recon with local pentest lab findings.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "kv",
+    "d1",
+    "callbacks",
+    "endpoints"
+  ],
+  "commands": [
+    "scope",
+    "recon",
+    "finding",
+    "ledger"
+  ],
+  "dataStored": [
+    "roe_scopes table (owner_id, domain, note, created_at) — cleared by /forget",
+    "roe_findings table (owner_id, domain, severity, title, source, created_at) — cleared by /forget",
+    "KV key roe:ct:<user_id>:<domain> (cached passive CT subdomains, TTL 3600s) — cleared by /forget"
+  ]
+}
