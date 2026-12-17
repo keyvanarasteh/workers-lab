@@ -1,0 +1,10 @@
+{
+  "id": "WRK-30",
+  "name": "Aydın Arda Demiralp",
+  "github": "aardademiralp",
+  "course": "BGT207",
+  "slug": "doh-guard",
+  "note": "DoH Guard — Serverless Edge DNS-over-HTTPS (DoH) firewall & sinkhole with RFC 8484/JSON filtering, KV policy & rate-limiting, D1 telemetry, Cron threat-feed sync/digests, and tgcloud alerts + Mini App. Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/105",
+  "status": "reserved",
+  "date": "2026-12-15"
+}
