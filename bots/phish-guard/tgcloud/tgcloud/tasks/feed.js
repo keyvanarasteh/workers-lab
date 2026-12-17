@@ -3,7 +3,7 @@ import { lt } from 'sdk/db';
 import { feed } from '../schema.js';
 import { bodyText, now } from '../lib/guard.js';
 
-const FEED_URL = 'https://openphish.com/feed.txt';
+const FEED_URL = 'https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt';
 const MAX_HOSTS = 3000;
 const KEEP_SEC = 7 * 86_400;
 

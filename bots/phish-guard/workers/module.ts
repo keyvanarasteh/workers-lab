@@ -19,7 +19,7 @@ import {
 } from './phish';
 
 const MODULE = 'phish-guard';
-export const FEED_URL = 'https://openphish.com/feed.txt';
+export const FEED_URL = 'https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt';
 const FEED_META = 'pg:feed:meta';
 const FEED_MAX_HOSTS = 3000;
 const FEED_KEEP_SEC = 7 * 86_400;

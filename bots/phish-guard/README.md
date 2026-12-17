@@ -32,7 +32,7 @@ flowchart LR
   W -->|5-char prefix only| HIBP[api.pwnedpasswords.com/range]
   W -->|pgReport| Q[[Queue]] -->|Block / Ignore buttons| A[Admins]
   C[Cron 06:00] -->|pgFeed, pgTips| Q
-  Q -->|daily| OP[openphish.com/feed.txt]
+  Q -->|daily| OP[OpenPhish public feed on GitHub raw]
   Q --> KV[(KV: pg:feed:meta)]
   subgraph tgcloud twin
     T[handlers + lib/phish.js] --> S[(schema.js tables)]
@@ -92,7 +92,7 @@ flags", never as "safe". The admin allow list (for example the university's own 
 
 | Threat | Mitigation |
 |---|---|
-| SSRF / drive-by through a user's link | Links are parsed with `new URL` and scored. **No fetch of a user URL anywhere.** The only outbound calls go to two fixed hosts (`api.pwnedpasswords.com`, `openphish.com`). |
+| SSRF / drive-by through a user's link | Links are parsed with `new URL` and scored. **No fetch of a user URL anywhere.** The only outbound calls go to two fixed hosts (`api.pwnedpasswords.com`, OpenPhish's public feed on `raw.githubusercontent.com`). |
 | Redirect chains hiding the target | Redirects are never followed. A shortener is reported as "destination hidden". |
 | Password disclosure | In the Mini App the password is hashed with SHA-1 (WebCrypto) on the device, only a 5-character prefix is sent, and the matching runs in the browser. `Add-Padding` hides the size of the response. In chat, anything that is not a 40-hex SHA-1 is refused and the message is deleted. |
 | Abuse and quota exhaustion | Per-user limits in D1 `counters` (Workers) and `cache.incr` (tgcloud): 10 checks or 10 breach lookups per 10 min, 5 reports per hour, 30 quiz answers per 10 min. Range responses are cached at the edge (`cacheTtl` 1 day). KV is written once a day. |
