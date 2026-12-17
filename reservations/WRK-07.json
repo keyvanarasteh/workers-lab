@@ -6,5 +6,6 @@
   "slug": "phish-guard",
   "note": "BGT207 WRK-07: Phish Guard — phishing link analysis without opening the link (no redirects), k-anonymity password breach check (5-char SHA-1 prefix, hashed on device), awareness quiz Mini App, user reports and admin block lists on Workers and tgcloud.",
   "status": "pr-open",
+  "pr": "https://github.com/keyvanarasteh/workers-lab/pull/133",
   "date": "2026-12-17"
 }
