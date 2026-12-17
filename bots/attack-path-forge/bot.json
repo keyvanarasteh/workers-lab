@@ -1,0 +1,29 @@
+{
+  "id": "WPT-20",
+  "slug": "attack-path-forge",
+  "name": "Attack Path Forge",
+  "course": "MYO062",
+  "author": {
+    "name": "Baha Furkan Yıldız",
+    "github": "bfurkanyildiz"
+  },
+  "summary": "Scope-gated lab attack-graph and MITRE ATT&CK chain correlator on Cloudflare Workers and Telegram Serverless with Fail-Closed allow-lists, HMAC os-lab ingest, queue alerts, and Mini App.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "kv", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": [
+    "scope",
+    "scope_add",
+    "scope_del",
+    "scope_check",
+    "edge_add",
+    "edges",
+    "chains",
+    "audit"
+  ],
+  "dataStored": [
+    "apf_scope table (target, kind, label, added_by, created_at) — cleared by /forget",
+    "apf_edges table (id, owner_id, src, dst, technique, tactic, severity, status, note, created_at) — cleared by /forget and 30d retention",
+    "apf_audit table (actor_id, action, target, decision, reason, created_at) — cleared by /forget and 30d retention",
+    "CACHE KV key apf:summary (low-churn aggregate counts only, 24h TTL)"
+  ]
+}

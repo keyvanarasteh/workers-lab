@@ -1,0 +1,10 @@
+{
+  "id": "WPT-20",
+  "name": "Baha Furkan Yıldız",
+  "github": "bfurkanyildiz",
+  "course": "MYO062",
+  "slug": "attack-path-forge",
+  "note": "Scope-gated lab attack-graph & MITRE ATT&CK chain correlator (Workers + tgcloud Mini App). Vision issue: https://github.com/keyvanarasteh/workers-lab/issues/90",
+  "status": "reserved",
+  "date": "2026-12-14"
+}
