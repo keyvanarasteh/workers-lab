@@ -118,7 +118,8 @@ All commands are for `ADMIN_CHAT_IDS` only and work only in a private chat (find
 | `/privacy`, `/forget` | From the engine |
 
 Buttons: **Heatmap** (Mini App), **Critical**, **Delete** (with confirmation), **Retest vs previous run**, and
-**Confirm / False positive / Public** and **How to fix?** on each finding. Mini App tabs: Runs, Heatmap with a finding drawer, Scope & refusals, Upload.
+**Confirm / False positive / Public** and **How to fix?** on each finding. Mini App tabs: Runs, Heatmap with a finding drawer, Scope & refusals, Upload. **Copy Markdown report** in the Mini App copies a run as
+Markdown (findings, OWASP class, endpoint, roles, triage) for a pentest report.
 
 ## Local agent, MCP Server & Agent Skill
 
@@ -239,8 +240,29 @@ node --test bots/authdiff/tgcloud/tests/*.test.mjs
 - Telegram Serverless access is on the waitlist for me: the tgcloud half is complete with tests, runs on the
   local Telegram runner (see Run & deploy), and will be deployed as soon as access is granted.
 
+## Measured on the free plan
+
+Cloudflare Workers Observability, live Worker, 17 Dec 2026 (single invocations seen in the log, not a p99 over load):
+
+| Request | CPU time | Wall time |
+|---|---|---|
+| `POST /m/authdiff/ingest` (signed Juice Shop batch, diff + D1 writes) | 38 ms | 593 ms |
+| `POST /tg/webhook` (commands, buttons) | 7–14 ms | 0.4–2.1 s |
+| `POST /tg/api/ad_matrix` (Mini App heatmap) | 7 ms | 126 ms |
+
+Wall time is mostly waiting for D1 and the Telegram API. Webhook and Mini App calls stay around the free plan's
+10 ms CPU per request; the ingest (one call per batch, at most 300 records) is the heaviest call. A p99 under load
+was not measured: the bot is used by one admin in a lab, so there is no realistic load to measure.
+
 ## Proof video
 
-Link: _to be added_ (3–5 min: live Workers bot + Mini App, empty-scope and out-of-scope refusal, Juice Shop BOLA/BFLA heatmap + Markdown report export, fix advice and retest, Cloudflare logs, and the `tgcloud` half on the local Telegram runner).
+- Proof video (4:49, unlisted): https://youtu.be/rJqMPRgKGYs
+
+No voice, short Turkish captions. Shows: the empty-scope and out-of-scope refusals (`403`), a real run against
+Juice Shop with BOLA and BFLA in the Mini App heatmap, the Markdown report export, a finding card with
+**How to fix?** (Workers AI), the retest comparison (honestly "still open", since Juice Shop is not fixed), the MCP
+server (`401` without a key, the 4 read-only tools, `authdiff_check_scope` refusing an out-of-scope host), the Access
+admin page, Cloudflare logs, the `tgcloud` half on the local Telegram runner with one refusal, and `/privacy` +
+`/forget`.
 
 - **Telegram Serverless (`tgcloud`) access status:** The `bots/authdiff/tgcloud/` implementation, Mini App, and unit tests are complete and pass `npm run validate` and `node --test bots/authdiff/tgcloud/tests/*.test.mjs` against `workers-engine-tgcloud/testing` fakes. Because the author's Telegram account is on the `@BotFather` Serverless waitlist, live testing uses the repository's waitlist runner (`npm run dev:tgcloud -- authdiff` with a dedicated test bot and git-ignored `.dev.vars.local`) as documented in [knowledge/06-tgcloud.md](../../knowledge/06-tgcloud.md#bekleme-listesindeyken-yerel-telegram-testi). Instead of `tgcloud status`, the proof video shows the BotFather waitlist screenshot (personal info hidden), one allowed flow and one refused request (an admin command under `LOCAL_ADMIN=0`) on the local runner. The `tgcloud` Mini App does not run locally; its endpoints are verified by unit tests.
