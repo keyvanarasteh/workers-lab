@@ -1,0 +1,4 @@
+# Local lab config and agent output: findings stay in the VM, never in git.
+lab.config.json
+run.json
+*.run.json

@@ -1,0 +1,22 @@
+{
+  "id": "WPT-20",
+  "slug": "authdiff",
+  "name": "AuthDiff",
+  "course": "MYO062",
+  "author": {
+    "name": "Yusuf Yılmaz",
+    "github": "yusufiyilmaz"
+  },
+  "summary": "Cross-role authorization tester: a local os-lab agent replays requests per role, the bot diffs privacy-safe summaries to prove BOLA, BFLA, field leaks and verb bypasses, scope-first and passive from the cloud.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "cron", "callbacks", "endpoints", "miniapp", "access", "schedule", "ai"],
+  "commands": ["roe", "scope", "runs", "matrix", "finding", "compare", "fix", "logs", "agentkey"],
+  "dataStored": [
+    "Workers D1 ad_scope (allow-listed lab hosts, added_by — admin-only, deleted by /forget)",
+    "Workers D1 ad_runs (run summary: verdict counts and Role x Endpoint verdict matrix, no bodies — admin-only, /forget and 30-day cleanup)",
+    "Workers D1 ad_findings (verdict, OWASP id, numeric evidence only — admin-only, /forget and 30-day cleanup)",
+    "Workers D1 ad_audit (who, action, target, result, time — 30-day cleanup, the admin's rows deleted by /forget)",
+    "Workers D1 ad_nonces (used ingest nonces, deleted after 10 minutes)",
+    "tgcloud schema.js ad_scope, ad_runs, ad_findings, ad_audit (same model and same deletion rules)"
+  ]
+}

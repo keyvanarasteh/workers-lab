@@ -1,0 +1,910 @@
+{
+  "comment": "Shared fixtures: workers/tests/authdiff.test.ts and tgcloud/tests/bot.test.mjs both run every case, so the two halves cannot drift apart.",
+  "recordDefaults": {
+    "method": "GET",
+    "url": "http://192.168.56.10:3000/rest/basket/1",
+    "path_template": "/rest/basket/{id}",
+    "owner": null,
+    "admin_only": false,
+    "public": false,
+    "self": false,
+    "status": 200,
+    "body_len": 500,
+    "json_keys": [
+      "data.id",
+      "data.UserId",
+      "data.Products[].name"
+    ],
+    "body_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "denied_hint": false,
+    "sensitive_keys": []
+  },
+  "diffCases": [
+    {
+      "name": "BOLA_CONFIRMED: user_b gets user_a's basket with the same hash",
+      "records": [
+        {
+          "req": "b1",
+          "role": "user_a",
+          "owner": "user_a"
+        },
+        {
+          "req": "b1",
+          "role": "user_b",
+          "owner": "user_a"
+        },
+        {
+          "req": "b1",
+          "role": "anon",
+          "owner": "user_a",
+          "status": 401,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "expect": {
+        "b1/user_a": "BASELINE",
+        "b1/user_b": "BOLA_CONFIRMED",
+        "b1/anon": "ENFORCED"
+      },
+      "findings": [
+        "BOLA_CONFIRMED"
+      ]
+    },
+    {
+      "name": "BOLA_LIKELY: different hash, same shape and length",
+      "records": [
+        {
+          "req": "o1",
+          "role": "user_a",
+          "owner": "user_a",
+          "body_len": 1000
+        },
+        {
+          "req": "o1",
+          "role": "user_b",
+          "owner": "user_a",
+          "body_len": 960,
+          "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expect": {
+        "o1/user_a": "BASELINE",
+        "o1/user_b": "BOLA_LIKELY"
+      },
+      "findings": [
+        "BOLA_LIKELY"
+      ]
+    },
+    {
+      "name": "BFLA: user reaches an admin-only list",
+      "records": [
+        {
+          "req": "u",
+          "path_template": "/api/Users",
+          "url": "http://192.168.56.10:3000/api/Users",
+          "admin_only": true,
+          "role": "admin"
+        },
+        {
+          "req": "u",
+          "path_template": "/api/Users",
+          "url": "http://192.168.56.10:3000/api/Users",
+          "admin_only": true,
+          "role": "user_a"
+        },
+        {
+          "req": "u",
+          "path_template": "/api/Users",
+          "url": "http://192.168.56.10:3000/api/Users",
+          "admin_only": true,
+          "role": "anon",
+          "status": 403
+        }
+      ],
+      "expect": {
+        "u/admin": "BASELINE",
+        "u/user_a": "BFLA",
+        "u/anon": "ENFORCED"
+      },
+      "findings": [
+        "BFLA"
+      ]
+    },
+    {
+      "name": "Soft deny: 200 with denied_hint counts as ENFORCED",
+      "records": [
+        {
+          "req": "s",
+          "role": "user_a",
+          "owner": "user_a"
+        },
+        {
+          "req": "s",
+          "role": "user_b",
+          "owner": "user_a",
+          "denied_hint": true,
+          "body_len": 40,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "expect": {
+        "s/user_a": "BASELINE",
+        "s/user_b": "ENFORCED"
+      },
+      "findings": []
+    },
+    {
+      "name": "Self endpoint: own email is not a FIELD_LEAK",
+      "records": [
+        {
+          "req": "me",
+          "path_template": "/rest/user/whoami",
+          "url": "http://192.168.56.10:3000/rest/user/whoami",
+          "self": true,
+          "role": "user_a",
+          "json_keys": [
+            "user.email"
+          ],
+          "sensitive_keys": [
+            "email"
+          ]
+        },
+        {
+          "req": "me",
+          "path_template": "/rest/user/whoami",
+          "url": "http://192.168.56.10:3000/rest/user/whoami",
+          "self": true,
+          "role": "user_b",
+          "json_keys": [
+            "user.email"
+          ],
+          "sensitive_keys": [
+            "email"
+          ],
+          "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expect": {
+        "me/user_a": "BASELINE",
+        "me/user_b": "BASELINE"
+      },
+      "findings": []
+    },
+    {
+      "name": "FIELD_LEAK: a shared list exposes passwordHash",
+      "records": [
+        {
+          "req": "fb",
+          "path_template": "/api/Feedbacks",
+          "url": "http://192.168.56.10:3000/api/Feedbacks",
+          "role": "user_a",
+          "json_keys": [
+            "data[].comment",
+            "data[].UserId",
+            "data[].passwordHash"
+          ],
+          "sensitive_keys": [
+            "passwordHash"
+          ]
+        }
+      ],
+      "expect": {
+        "fb/user_a": "FIELD_LEAK"
+      },
+      "findings": [
+        "FIELD_LEAK"
+      ]
+    },
+    {
+      "name": "VERB_BYPASS: GET 403 but method override returns data",
+      "records": [
+        {
+          "req": "c",
+          "role": "user_a",
+          "owner": "user_a"
+        },
+        {
+          "req": "c",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 403,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "req": "c:override",
+          "method": "POST",
+          "role": "user_b",
+          "owner": "user_a",
+          "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expect": {
+        "c/user_a": "BASELINE",
+        "c/user_b": "VERB_BYPASS"
+      },
+      "findings": [
+        "VERB_BYPASS"
+      ]
+    },
+    {
+      "name": "OPTIONS 204 with no body is a normal preflight, not a bypass",
+      "records": [
+        {
+          "req": "p",
+          "role": "user_a",
+          "owner": "user_a"
+        },
+        {
+          "req": "p",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 403,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "req": "p:options",
+          "method": "OPTIONS",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 204,
+          "body_len": 0,
+          "json_keys": [],
+          "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "expect": {
+        "p/user_a": "BASELINE",
+        "p/user_b": "ENFORCED"
+      },
+      "findings": []
+    },
+    {
+      "name": "OPTIONS that returns the object is a bypass",
+      "records": [
+        {
+          "req": "q",
+          "role": "user_a",
+          "owner": "user_a"
+        },
+        {
+          "req": "q",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 403,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "req": "q:options",
+          "method": "OPTIONS",
+          "role": "user_b",
+          "owner": "user_a"
+        }
+      ],
+      "expect": {
+        "q/user_a": "BASELINE",
+        "q/user_b": "VERB_BYPASS"
+      },
+      "findings": [
+        "VERB_BYPASS"
+      ]
+    },
+    {
+      "name": "HEAD probe never gets its own cell and a denied HEAD keeps ENFORCED",
+      "records": [
+        {
+          "req": "h",
+          "role": "user_a",
+          "owner": "user_a"
+        },
+        {
+          "req": "h",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 403,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "req": "h:head",
+          "method": "HEAD",
+          "role": "user_a",
+          "owner": "user_a",
+          "body_len": 0,
+          "json_keys": [],
+          "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "req": "h:head",
+          "method": "HEAD",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 403,
+          "body_len": 0,
+          "json_keys": [],
+          "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "expect": {
+        "h/user_a": "BASELINE",
+        "h/user_b": "ENFORCED"
+      },
+      "findings": []
+    },
+    {
+      "name": "PUBLIC and INCONCLUSIVE (5xx, timeout, missing baseline)",
+      "records": [
+        {
+          "req": "pr",
+          "path_template": "/api/Products",
+          "url": "http://192.168.56.10:3000/api/Products",
+          "public": true,
+          "role": "anon"
+        },
+        {
+          "req": "e",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 500
+        },
+        {
+          "req": "t",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 0,
+          "body_len": 0,
+          "json_keys": []
+        },
+        {
+          "req": "m",
+          "role": "user_b",
+          "owner": "user_a"
+        }
+      ],
+      "expect": {
+        "pr/anon": "PUBLIC",
+        "e/user_b": "INCONCLUSIVE",
+        "t/user_b": "INCONCLUSIVE",
+        "m/user_b": "INCONCLUSIVE"
+      },
+      "findings": []
+    },
+    {
+      "name": "Empty collections with the same hash are not BOLA",
+      "records": [
+        {
+          "req": "ec",
+          "role": "user_a",
+          "owner": "user_a",
+          "body_len": 2,
+          "json_keys": [],
+          "body_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        {
+          "req": "ec",
+          "role": "user_b",
+          "owner": "user_a",
+          "body_len": 2,
+          "json_keys": [],
+          "body_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "expect": {
+        "ec/user_a": "BASELINE",
+        "ec/user_b": "INCONCLUSIVE"
+      },
+      "findings": []
+    },
+    {
+      "name": "Non-JSON answers of similar length are not BOLA_LIKELY",
+      "records": [
+        {
+          "req": "nj",
+          "role": "user_a",
+          "owner": "user_a",
+          "body_len": 900,
+          "json_keys": []
+        },
+        {
+          "req": "nj",
+          "role": "user_b",
+          "owner": "user_a",
+          "body_len": 880,
+          "json_keys": [],
+          "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expect": {
+        "nj/user_a": "BASELINE",
+        "nj/user_b": "INCONCLUSIVE"
+      },
+      "findings": []
+    },
+    {
+      "name": "A denied non-owner stays ENFORCED even without an owner baseline",
+      "records": [
+        {
+          "req": "nb",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 403,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "expect": {
+        "nb/user_b": "ENFORCED"
+      },
+      "findings": []
+    },
+    {
+      "name": "A public endpoint that returns password hashes is a FIELD_LEAK",
+      "records": [
+        {
+          "req": "pl",
+          "public": true,
+          "role": "anon",
+          "json_keys": [
+            "data[].email",
+            "data[].password_hash"
+          ],
+          "sensitive_keys": [
+            "password_hash"
+          ]
+        }
+      ],
+      "expect": {
+        "pl/anon": "FIELD_LEAK"
+      },
+      "findings": [
+        "FIELD_LEAK"
+      ]
+    },
+    {
+      "name": "Returning a password hash even to the owner is a FIELD_LEAK",
+      "records": [
+        {
+          "req": "op",
+          "role": "user_a",
+          "owner": "user_a",
+          "json_keys": [
+            "data.id",
+            "data.passwordHash"
+          ],
+          "sensitive_keys": [
+            "passwordHash"
+          ]
+        }
+      ],
+      "expect": {
+        "op/user_a": "FIELD_LEAK"
+      },
+      "findings": [
+        "FIELD_LEAK"
+      ]
+    },
+    {
+      "name": "Anonymous access to a self endpoint that returns an email is a FIELD_LEAK",
+      "records": [
+        {
+          "req": "sa",
+          "self": true,
+          "role": "anon",
+          "json_keys": [
+            "user.email"
+          ],
+          "sensitive_keys": [
+            "email"
+          ]
+        }
+      ],
+      "expect": {
+        "sa/anon": "FIELD_LEAK"
+      },
+      "findings": [
+        "FIELD_LEAK"
+      ]
+    },
+    {
+      "name": "A custom admin role is treated as a baseline, not BFLA",
+      "admin_roles": [
+        "staff"
+      ],
+      "roles": [
+        "anon",
+        "user_a",
+        "staff"
+      ],
+      "records": [
+        {
+          "req": "ad",
+          "admin_only": true,
+          "role": "staff"
+        },
+        {
+          "req": "ad",
+          "admin_only": true,
+          "role": "user_a",
+          "status": 403,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "expect": {
+        "ad/staff": "BASELINE",
+        "ad/user_a": "ENFORCED"
+      },
+      "findings": []
+    },
+    {
+      "name": "OPTIONS returning unrelated JSON metadata is not a bypass",
+      "records": [
+        {
+          "req": "om",
+          "role": "user_a",
+          "owner": "user_a"
+        },
+        {
+          "req": "om",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 403,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "req": "om:options",
+          "method": "OPTIONS",
+          "role": "user_b",
+          "owner": "user_a",
+          "body_len": 300,
+          "json_keys": [
+            "name",
+            "renders",
+            "parses"
+          ],
+          "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expect": {
+        "om/user_a": "BASELINE",
+        "om/user_b": "ENFORCED"
+      },
+      "findings": []
+    },
+    {
+      "name": "A public endpoint that returns an access token is a FIELD_LEAK",
+      "records": [
+        {
+          "req": "pt",
+          "public": true,
+          "role": "anon",
+          "json_keys": [
+            "config.accessToken"
+          ],
+          "sensitive_keys": [
+            "accessToken"
+          ]
+        }
+      ],
+      "expect": {
+        "pt/anon": "FIELD_LEAK"
+      },
+      "findings": [
+        "FIELD_LEAK"
+      ]
+    },
+    {
+      "name": "Anonymous 200 on a self endpoint without sensitive keys is not a baseline",
+      "records": [
+        {
+          "req": "sx",
+          "self": true,
+          "role": "anon",
+          "json_keys": [
+            "user.id"
+          ]
+        }
+      ],
+      "expect": {
+        "sx/anon": "INCONCLUSIVE"
+      },
+      "findings": []
+    },
+    {
+      "name": "An OPTIONS stub sharing a wrapper key is not a bypass",
+      "records": [
+        {
+          "req": "ow",
+          "role": "user_a",
+          "owner": "user_a",
+          "body_len": 500,
+          "json_keys": [
+            "data"
+          ]
+        },
+        {
+          "req": "ow",
+          "role": "user_b",
+          "owner": "user_a",
+          "status": 403,
+          "body_len": 30,
+          "json_keys": [
+            "error"
+          ],
+          "body_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "req": "ow:options",
+          "method": "OPTIONS",
+          "role": "user_b",
+          "owner": "user_a",
+          "body_len": 13,
+          "json_keys": [
+            "data"
+          ],
+          "body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "expect": {
+        "ow/user_a": "BASELINE",
+        "ow/user_b": "ENFORCED"
+      },
+      "findings": []
+    }
+  ],
+  "batchCases": [
+    {
+      "name": "a long ordinary URL is accepted",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/api/v1/organizations/members/permissions",
+      "code": null
+    },
+    {
+      "name": "a long harmless path with dashes is accepted",
+      "scope": [
+        "192.168.56.10:3000"
+      ],
+      "url": "http://192.168.56.10:3000/rest/products/reviews-for-a-long-product-name-here",
+      "code": null
+    },
+    {
+      "name": "a secret-looking path segment is rejected",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/files/Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9v",
+      "code": "TOKEN_LIKE"
+    },
+    {
+      "name": "a JWT in a query value is rejected",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/api/x?q=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc",
+      "code": "TOKEN_LIKE"
+    },
+    {
+      "name": "a sensitive query parameter name is rejected",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/api/x?token=1",
+      "code": "TOKEN_LIKE"
+    },
+    {
+      "name": "empty scope fails closed",
+      "scope": [],
+      "url": "http://lab.local/api/x",
+      "code": "SCOPE_EMPTY"
+    },
+    {
+      "name": "a host outside scope is rejected",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://evil.example/api/x",
+      "code": "OUT_OF_SCOPE"
+    },
+    {
+      "name": "wildcard scope covers subdomains",
+      "scope": [
+        "*.lab.local"
+      ],
+      "url": "http://shop.lab.local/api/x",
+      "code": null
+    },
+    {
+      "name": "self with an owner is a schema error",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/api/x",
+      "self": true,
+      "owner": "user_a",
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "a 40+ char lowercase slug is accepted",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/blog/how-to-configure-the-reverse-proxy-for-the-lab",
+      "code": null
+    },
+    {
+      "name": "a key=value query pair is accepted",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/api/x?organization_membership_filter=active_users",
+      "code": null
+    },
+    {
+      "name": "a mixed-case 40 char secret segment is rejected",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/f/Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7dEf0hIj",
+      "code": "TOKEN_LIKE"
+    },
+    {
+      "name": "a Telegram bot token is rejected",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/bot/1234567:AAHdqTcvCH1vGWJxfSeofSAs0K5PALD",
+      "code": "TOKEN_LIKE"
+    },
+    {
+      "name": "default https port matches a :443 scope entry",
+      "scope": [
+        "lab.local:443"
+      ],
+      "url": "https://lab.local/api/x",
+      "code": null
+    },
+    {
+      "name": "a :443 scope entry does not cover port 80",
+      "scope": [
+        "lab.local:443"
+      ],
+      "url": "http://lab.local/api/x",
+      "code": "OUT_OF_SCOPE"
+    },
+    {
+      "name": "a non-canonical IPv4 host is a schema error",
+      "scope": [
+        "192.168.56.10:3000"
+      ],
+      "url": "http://192.168.056.010:3000/api/x",
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "a URL fragment is a schema error",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/api/x#access_token=1",
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "empty userinfo is a schema error",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://@lab.local/api/x",
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "an IPv4 wildcard scope entry is ignored (fails closed)",
+      "scope": [
+        "*.168.56.10"
+      ],
+      "url": "http://192.168.56.10/api/x",
+      "code": "SCOPE_EMPTY"
+    },
+    {
+      "name": "a percent-encoded sensitive parameter name is rejected",
+      "scope": [
+        "lab.local"
+      ],
+      "url": "http://lab.local/api/x?tok%65n=1",
+      "code": "TOKEN_LIKE"
+    }
+  ],
+  "rawCases": [
+    {
+      "name": "an unknown root field is refused (no deep walk)",
+      "patch": {
+        "extra": [
+          [
+            [
+              [
+                []
+              ]
+            ]
+          ]
+        ]
+      },
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "an unknown record field is refused",
+      "recordPatch": {
+        "note": "x"
+      },
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "public and admin_only together are refused",
+      "recordPatch": {
+        "public": true,
+        "admin_only": true
+      },
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "a probe with the wrong method is refused",
+      "recordPatch": {
+        "req": "r1:head",
+        "method": "GET"
+      },
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "a duplicate req and role is refused",
+      "duplicate": true,
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "records of one req that disagree on flags are refused",
+      "second": {
+        "role": "user_b",
+        "public": true
+      },
+      "code": "BAD_SCHEMA"
+    },
+    {
+      "name": "admin_roles must name batch roles",
+      "patch": {
+        "admin_roles": [
+          "root"
+        ]
+      },
+      "code": "BAD_SCHEMA"
+    }
+  ]
+}
