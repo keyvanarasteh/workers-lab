@@ -1,0 +1,22 @@
+{
+  "id": "WRK-06",
+  "slug": "four-eyes-access",
+  "name": "Four-Eyes Access",
+  "course": "BGT207",
+  "author": {
+    "name": "Mehmet Berkle Yavuz",
+    "github": "Berrkle"
+  },
+  "summary": "Zero Trust time-boxed access: a grant opens only after two distinct approvers say yes, expires on its own, can be killed with one 'This wasn't me' tap, and every step lands in an append-only D1 audit log.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "queues", "cron", "callbacks", "endpoints", "miniapp"],
+  "commands": ["resources", "request", "mine", "withdraw", "panic", "pending", "addresource", "delresource", "revoke", "audit"],
+  "dataStored": [
+    "fe_requests table (requester_id, resource, minutes, reason, status, times), 90 days; finished rows deleted by /forget, pending ones cancelled",
+    "fe_votes table (request_id, approver_id, decision, at), 90 days",
+    "fe_sessions table (nonce, user_id, resource, source, status, at), 90 days; deleted by /forget",
+    "fe_audit table (at, actor_id, action, request_id, resource, detail), append-only, kept 90 days and not removed by /forget",
+    "fe_resources table (name, description, max_minutes, created_by)",
+    "tgcloud: the same tables plus kv keys fe:vote:<id>:<user> and fe:decided:<id> (90-day ttl) as once-only guards"
+  ]
+}

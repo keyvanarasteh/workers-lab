@@ -1,0 +1,6 @@
+body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #111); }
+h1 { font-size: 1.3rem; margin: 0 0 8px; }
+h2 { font-size: 1rem; margin: 18px 0 6px; color: var(--tg-theme-hint-color, #666); }
+ul { list-style: none; padding: 0; margin: 0; }
+li { padding: 10px 12px; margin-bottom: 6px; border-radius: 10px; background: var(--tg-theme-secondary-bg-color, #f2f2f2); }
+.muted { color: var(--tg-theme-hint-color, #888); font-size: .9rem; }
