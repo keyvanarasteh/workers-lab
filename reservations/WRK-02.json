@@ -1,0 +1,10 @@
+{
+  "id": "WRK-02",
+  "name": "Tuğba Soğanlı",
+  "github": "niltuvba-dotcom",
+  "course": "BGT207",
+  "slug": "fw-patch-triage",
+  "note": "BGT207 WRK-02: Vendor firewall CVE & asset patch triage hub (CISA KEV + NVD, D1 inventory, Queue alerts, ack/patched callbacks, CISA due-date digest) on Workers and tgcloud.",
+  "status": "pr-open",
+  "date": "2026-12-17"
+}
