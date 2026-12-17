@@ -1,0 +1,15 @@
+{
+  "id": "WRK-04",
+  "slug": "uptime-incident-sentinel",
+  "name": "Uptime Incident Sentinel",
+  "course": "BGT207",
+  "summary": "Uptime monitoring, incident lifecycle management, and on-call rotation bot for BGT207.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "cron", "schedule"],
+  "commands": ["incident", "ack", "resolve", "privacy", "forget"],
+  "author": {
+    "name": "Fatma Yeliz Apaydin",
+    "github": "fatmayelizapaydin"
+  },
+  "dataStored": ["incidents", "target_checks"]
+}
