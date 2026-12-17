@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Firewall Change Gate Console</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">BGT207 · WRK-30 · tgcloud</p>
+        <h1>Firewall Change Gate</h1>
+      </div>
+      <span id="authBadge" class="badge">Connecting…</span>
+    </header>
+
+    <div id="banner" class="banner" hidden></div>
+
+    <nav class="tabs" aria-label="Console Sections">
+      <button type="button" class="tab active" data-tab="lint">Lint &amp; Propose</button>
+      <button type="button" class="tab" data-tab="queue">Queue &amp; Active</button>
+      <button type="button" class="tab" data-tab="zones">Zones</button>
+      <button type="button" class="tab" data-tab="audit">Audit</button>
+    </nav>
+
+    <section id="panel-lint" class="panel">
+      <label class="label" for="ruleInput">Rule Specification (key=value, UFW, or JSON)</label>
+      <textarea id="ruleInput" rows="4" placeholder='src=0.0.0.0/0 dst=10.0.2.10/32 proto=tcp port=22 action=allow zone_in=edge zone_out=mgmt ttl=4h reason="Emergency SSH patch"'></textarea>
+      <div class="row">
+        <button type="button" id="btnLint" class="btn secondary">Dry-Run Lint</button>
+        <button type="button" id="btnPropose" class="btn primary">Submit Proposal</button>
+      </div>
+      <div id="lintOutput" class="card" hidden></div>
+    </section>
+
+    <section id="panel-queue" class="panel" hidden>
+      <div class="row space">
+        <h2>Pending Approvals</h2>
+        <button type="button" id="btnRefresh" class="btn small secondary">Refresh</button>
+      </div>
+      <div id="pendingList" class="stack"></div>
+
+      <h2>Active &amp; Expiring TTL Rules</h2>
+      <div id="activeList" class="stack"></div>
+
+      <div id="reportCard" class="card" hidden>
+        <div class="row space">
+          <h3 id="reportTitle">Rollback &amp; Report</h3>
+          <button type="button" id="btnCloseReport" class="btn small secondary">Close</button>
+        </div>
+        <pre id="reportBody"></pre>
+      </div>
+    </section>
+
+    <section id="panel-zones" class="panel" hidden>
+      <h2>Allow-Listed Firewall Zones (Fail-Closed)</h2>
+      <form id="zoneForm" class="zone-form">
+        <input id="zoneName" type="text" placeholder="name (e.g. edge)" required>
+        <input id="zoneCidr" type="text" placeholder="cidr (e.g. 0.0.0.0/0)" required>
+        <select id="zoneTrust">
+          <option value="edge">edge</option>
+          <option value="dmz">dmz</option>
+          <option value="internal">internal</option>
+          <option value="mgmt">mgmt</option>
+        </select>
+        <button type="submit" class="btn primary">Save Zone</button>
+      </form>
+      <div id="zoneList" class="stack"></div>
+    </section>
+
+    <section id="panel-audit" class="panel" hidden>
+      <h2>Immutable Audit Trail</h2>
+      <div id="auditList" class="stack"></div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Copy to .dev.vars (git-ignored) and fill in real secrets. Never commit .dev.vars.
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+ADMIN_TOKEN=
+INGEST_HMAC_SECRET=

@@ -1,0 +1,20 @@
+// The project config has only two blocks: "static" and "schedules".
+{
+  "$schema": "../../../node_modules/@tgcloud/cli/schema/tgcloud.json",
+  "static": {
+    "source": "app",
+    "headers": [
+      {
+        "path": "/*",
+        "set": {
+          "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; base-uri 'none'; form-action 'none'",
+          "Referrer-Policy": "no-referrer"
+        }
+      }
+    ]
+  },
+  // Always UTC.
+  "schedules": {
+    "ttl_sweep": { "task": "ttlSweep", "cron": "0 */2 * * *" }
+  }
+}

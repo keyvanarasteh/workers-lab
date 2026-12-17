@@ -1,0 +1,35 @@
+{
+  "id": "WRK-30",
+  "slug": "fw-change-gate",
+  "name": "Firewall Change Gate",
+  "course": "BGT207",
+  "author": {
+    "name": "Rauf Fatih Kaya",
+    "github": "RFKaya"
+  },
+  "summary": "Risk-scored firewall change-control, four-eyes approval, and TTL rule expiry gate across Cloudflare Workers and Telegram Serverless.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["d1", "kv", "queues", "cron", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": [
+    "policy",
+    "lint",
+    "zone_add",
+    "zone_list",
+    "zone_del",
+    "propose",
+    "pending",
+    "active",
+    "expiring",
+    "rollback",
+    "auditlog"
+  ],
+  "dataStored": [
+    "fcg_zones / fcgZones (name, cidr, trust, created_by, created_at) — cleared by /forget",
+    "fcg_requests / fcgRequests (rule change metadata, SHA-256 rule_hash, risk score, TTL, status) — cleared by /forget & 30d retention",
+    "fcg_findings / fcgFindings (deterministic risk findings per request) — cleared by /forget",
+    "fcg_approvals / fcgApprovals (admin four-eyes decisions and timestamps) — cleared by /forget",
+    "fcg_audit_log / fcgAuditLogs (change-control audit trail) — cleared by /forget & 30d retention",
+    "CACHE KV key fcg:report:<id>:<status> (on-demand Markdown rollback report, 1h TTL)"
+  ],
+  "videoUrl": "https://drive.google.com/file/d/1c9owhLuvgi6QsDl3ZyNiq9q5_WjUVLEu/view?usp=sharing"
+}
