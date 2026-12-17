@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Attack Path Forge — Lab Attack Graph</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Attack Path Forge (WPT-20)</h1>
+    <p id="status">Open this Mini App from the bot in Telegram (admin only).</p>
+    <section>
+      <h2>Authorized Lab Scope</h2>
+      <ul id="scope-list"></ul>
+    </section>
+    <section>
+      <h2>Correlated Attack Chains</h2>
+      <label for="tactic-filter">Filter by MITRE ATT&amp;CK Tactic:</label>
+      <select id="tactic-filter">
+        <option value="">All tactics</option>
+      </select>
+      <ul id="chain-list"></ul>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
