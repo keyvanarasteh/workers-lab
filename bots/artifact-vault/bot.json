@@ -1,0 +1,26 @@
+{
+  "id": "WRK-01",
+  "slug": "artifact-vault",
+  "name": "Artifact Vault",
+  "course": "BGT207",
+  "author": {
+    "name": "Your Name",
+    "github": "your-github-handle"
+  },
+  "summary": "Short one-sentence description of what your bot does.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "kv",
+    "cron",
+    "callbacks"
+  ],
+  "commands": [
+    "ping"
+  ],
+  "dataStored": [
+    "artifact_vault_items table (chat_id, created_at) — cleared by /forget"
+  ]
+}

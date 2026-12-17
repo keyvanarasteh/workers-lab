@@ -1,0 +1,48 @@
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "workers-lab-artifact-vault",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "assets": {
+    "directory": "../../../workers-engine/app",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "artifact-vault-db",
+  
+
+      "database_id": "bee7006a-02c5-41b5-8d27-c8c18b7a2f0a",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+
+    }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "TASKS", "queue": "artifact-vault-tasks" }
+    ],
+    "consumers": [
+      { "queue": "artifact-vault-tasks", "max_batch_size": 10, "max_retries": 0 }
+    ]
+  },
+  "triggers": {
+    "crons": ["0 3 * * *"]
+  },
+  "vars": {
+    "PUBLIC_URL": "https://workers-lab-artifact-vault.sealbox-cf.workers.dev",
+    "BOT_USERNAME": "sealbox_cf_bot",
+    "ADMIN_CHAT_IDS": "",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  }
+}
