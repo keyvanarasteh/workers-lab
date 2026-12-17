@@ -1,0 +1,10 @@
+{
+  "id": "WPT-20",
+  "name": "Erbay Aydoğan",
+  "github": "Erbay-Aydogan-BGT",
+  "course": "MYO062",
+  "slug": "roe-recon-ledger",
+  "note": "Buluttan aktif tarama yapmadan D1 fail-closed kapsam kontrolü uygulayan, pasif DNS/CT ve yerel lab çıktılarını korele edip /forget destekleyen RoE pentest botu.",
+  "status": "reserved",
+  "date": "2026-12-14"
+}
