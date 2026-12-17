@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DoH Guard</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div>
+        <p class="eyebrow">WRK-30 · Edge DNS Firewall</p>
+        <h1>DoH Guard</h1>
+      </div>
+      <button id="refreshBtn" class="btn-secondary" type="button">Refresh</button>
+    </header>
+
+    <p id="statusMsg" class="notice">Loading firewall status…</p>
+
+    <section class="grid" aria-label="Firewall status">
+      <article class="card">
+        <span class="label">Firewall Mode</span>
+        <strong id="valMode" class="value">—</strong>
+      </article>
+      <article class="card">
+        <span class="label">Sinkhole Type</span>
+        <strong id="valSinkhole" class="value">—</strong>
+      </article>
+      <article class="card">
+        <span class="label">Active Rules</span>
+        <strong id="valRules" class="value">—</strong>
+      </article>
+      <article class="card">
+        <span class="label">24h Blocked</span>
+        <strong id="valBlocked" class="value">—</strong>
+      </article>
+    </section>
+
+    <section class="panel" aria-label="Policy simulator">
+      <h2>Policy Simulator</h2>
+      <p class="hint">Test how active rules and firewall mode classify a domain.</p>
+      <form id="simForm" class="sim-form">
+        <input
+          id="domainInput"
+          type="text"
+          name="domain"
+          placeholder="ads.example.com"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          required
+        >
+        <button id="simBtn" class="btn-primary" type="submit">Simulate</button>
+      </form>
+      <div id="simResult" class="result hidden" aria-live="polite">
+        <div class="result-row">
+          <span class="label">Decision</span>
+          <strong id="resDecision" class="badge">—</strong>
+        </div>
+        <div class="result-row">
+          <span class="label">Domain</span>
+          <code id="resDomain">—</code>
+        </div>
+        <div class="result-row">
+          <span class="label">Matched Rule</span>
+          <code id="resRule">—</code>
+        </div>
+        <p id="resReason" class="reason"></p>
+      </div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

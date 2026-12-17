@@ -1,0 +1,49 @@
+{
+  "id": "WRK-30",
+  "slug": "doh-guard",
+  "name": "DoH Guard",
+  "course": "BGT207",
+  "author": {
+    "name": "Aydın Arda Demiralp",
+    "github": "aardademiralp"
+  },
+  "summary": "Serverless Edge DNS-over-HTTPS (DoH) firewall & sinkhole with RFC 8484/JSON filtering, KV policy snapshots, D1 telemetry & rate-limiting, Cron threat-feed sync, and tgcloud alerts + Mini App.",
+  "platforms": [
+    "workers",
+    "tgcloud"
+  ],
+  "features": [
+    "kv",
+    "d1",
+    "queues",
+    "cron",
+    "callbacks",
+    "endpoints",
+    "miniapp",
+    "access",
+    "schedule"
+  ],
+  "commands": [
+    "check",
+    "status",
+    "setup",
+    "block",
+    "allow",
+    "unblock",
+    "rules",
+    "mode",
+    "sinkhole",
+    "stats",
+    "sync",
+    "audit"
+  ],
+  "dataStored": [
+    "doh_rules table (domain, action, category, match_subdomains, created_by, created_at) — custom rules cleared on /forget for user entries",
+    "doh_settings table (key, value, updated_by, updated_at) — active firewall mode and sinkhole response mode",
+    "doh_query_logs table (domain, qtype, decision, matched_rule, category, profile_hash, created_at) — anonymized DNS telemetry (no raw IPs)",
+    "doh_audit_logs table (actor_id, action, target, detail, created_at) — admin policy change audit trail; cleared on /forget",
+    "doh_alerts table (domain, category, status, created_at) — suspicious query alerts and triage state",
+    "CACHE KV keys doh:policy:v1 (low-churn cached policy snapshot) and doh:feed:meta (threat-feed sync metadata)",
+    "tgcloud tables (users, doh_rules, doh_settings, doh_query_logs, doh_audit_logs, doh_alerts) — user & audit rows cleared by /forget"
+  ]
+}
