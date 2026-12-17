@@ -38,8 +38,10 @@ export function cellsOf(run: RunRow): DiffCell[] {
   }
 }
 
-const red = (c: Record<string, number>) => (c.BOLA_CONFIRMED ?? 0) + (c.BFLA ?? 0) + (c.VERB_BYPASS ?? 0);
-const amber = (c: Record<string, number>) => (c.BOLA_LIKELY ?? 0) + (c.FIELD_LEAK ?? 0);
+/** Bypass verdicts (red): confirmed BOLA, BFLA and verb bypass. */
+export const red = (c: Record<string, number>) => (c.BOLA_CONFIRMED ?? 0) + (c.BFLA ?? 0) + (c.VERB_BYPASS ?? 0);
+/** Leak or likely verdicts (amber). */
+export const amber = (c: Record<string, number>) => (c.BOLA_LIKELY ?? 0) + (c.FIELD_LEAK ?? 0);
 
 export function runLine(run: RunRow): string {
   const c = counts(run);

@@ -281,6 +281,12 @@ test('adminPage: closed (404) without ACCESS_ADMIN_AUD, verifies Access JWT + em
       ACCESS_ADMIN_AUD: adminAud,
       ACCESS_ADMIN_EMAILS: 'owner+<tag>@example.com',
     });
+    open.d1.exec(
+      'INSERT INTO ad_runs (id, admin_id, label, target_hosts, agent, roles_json, counts_json, cells_json, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'run000000001', ADMIN, 'lab run', HOST, 'test', '[]',
+      JSON.stringify({ BOLA_CONFIRMED: 2, BFLA: 2, VERB_BYPASS: 1, BOLA_LIKELY: 1, FIELD_LEAK: 2, ENFORCED: 3 }),
+      '[]', 'agent', 1,
+    );
     assert.equal((await adminPage(new Request('https://w.example/m/authdiff/admin'), open.env, open.ctx, {})).status, 401);
 
     const okRes = await adminPage(
@@ -296,6 +302,11 @@ test('adminPage: closed (404) without ACCESS_ADMIN_AUD, verifies Access JWT + em
     assert.ok(html.includes('owner+&lt;tag&gt;@example.com'));
     assert.ok(!html.includes('owner+<tag>@example.com'));
     assert.ok(html.includes(HOST));
+    // Verdict totals come from the stored verdict counts (BOLA/BFLA/verb = 5, likely/leak = 3, enforced = 3).
+    assert.match(html, /<b>5<\/b><span class="muted">BOLA \/ BFLA \/ Verb/);
+    assert.match(html, /<b>3<\/b><span class="muted">Likely \/ Field Leak/);
+    assert.match(html, /<b>3<\/b><span class="muted">Enforced/);
+    assert.match(html, /<td class="num red">5<\/td>/);
 
     const denied = makeEnv([HOST], {
       ACCESS_TEAM_DOMAIN: teamDomain,

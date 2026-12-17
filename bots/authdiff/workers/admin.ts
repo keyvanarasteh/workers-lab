@@ -1,7 +1,7 @@
 // GET /m/authdiff/admin — read-only Cloudflare Access Zero Trust overview page.
 // Closed (404) until ACCESS_TEAM_DOMAIN and ACCESS_ADMIN_AUD are configured; never falls back to ACCESS_AUD.
 import { escapeHtml, HttpError, list, problem, verifyAccess, type Env, type Handler } from '@workers-lab/engine';
-import { counts } from './format';
+import { amber as amberOf, counts, red as redOf } from './format';
 import { listAllAudit, listAllRuns, listScope } from './store';
 
 type AdminEnv = Env & { ACCESS_ADMIN_AUD?: string; ACCESS_ADMIN_EMAILS?: string };
@@ -50,9 +50,9 @@ export const adminPage: Handler<Env> = async (req, rawEnv) => {
   const runRowsHtml = runs
     .map((r) => {
       const c = counts(r);
-      const red = c.red ?? 0;
-      const amber = c.amber ?? 0;
-      const green = c.green ?? 0;
+      const red = redOf(c);
+      const amber = amberOf(c);
+      const green = c.ENFORCED ?? 0;
       totalRed += red;
       totalAmber += amber;
       totalGreen += green;
