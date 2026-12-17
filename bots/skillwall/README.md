@@ -39,6 +39,17 @@ Coding agents and ops bots routinely ingest third-party `SKILL.md` instructions 
 | Outbound URL outside the allow-list | `UNLISTED_EGRESS` | `WARN` (`200`) |
 | Legitimate docs warning about `.env` (e.g. `bgt207-workers-lab.SKILL.md`) | *(intent-aware, no exfil)* | `ALLOW` (`200`) |
 
+## Who It Is For
+
+- **Developers using coding agents** (Claude Code, Cursor, Codex) who install third-party skills and MCP servers:
+  the install gate, the Claude Code hook and the MCP tool check each file before the agent reads it.
+- **Small teams and course labs** that share one skills folder: the owner sets one policy and allow-list, gets an
+  instant Telegram alert on every `BLOCK`, and runs the auditor over the whole agent folder.
+- **CI pipelines:** the gate exits non-zero on `BLOCK`, so a poisoned skill fails the build before it is merged
+  ([`gate/ci-workflow-example.yml`](gate/ci-workflow-example.yml)).
+- **Anyone who receives a skill file in chat:** send it to the bot or paste it into the Mini App and get a verdict
+  with the exact finding lines, without installing anything.
+
 ---
 
 ## Architecture
@@ -56,7 +67,8 @@ flowchart LR
     WGW -->|"Shared Pure-JS Core"| WSCAN["tgcloud/lib/scanner.js"]
     WSCAN -->|"Metadata, Policy, Allow-List, Rate Limit"| D1[("Cloudflare D1")]
     WSCAN -->|"WARN / BLOCK Meanings Only"| AI["Workers AI (3-Model Fallback)"]
-    CRON["Daily Cron 06:00 UTC"] -->|"24h Summary + 30d Cleanup"| D1
+    CRON["Daily Cron 06:00 UTC"] -->|"24h Owner Summary"| D1
+    ECRON["Engine Cron 03:00 UTC"] -->|"TASKS Queue: module cleanup()"| CLEAN["30d Cleanup"] --> D1
   end
 
   subgraph TG ["Telegram Serverless tgcloud Half"]
@@ -196,7 +208,7 @@ Raw `SKILL.md` and MCP file contents are discarded immediately after scanning an
 - **`skillwall_inspections`** (Workers D1 & `tgcloud` `schema.js`): `id`, `user_id`, `source` (`telegram` | `api` | `miniapp` | `mcp`, Workers only), `name`, `kind` (`skill` | `mcp`), `decision`, `risk`, `capabilities`, `findings` (truncated to 20 structured entries), `size`, `created_at`. Deleted automatically after **30 days** and immediately for the caller via `/forget`.
 - **`skillwall_policy`**: Single-row owner policy toggles JSON (`updated_by`, `updated_at`).
 - **`skillwall_allowlist`**: Owner-configured extra outbound hostnames (`host`, `added_by`, `added_at`).
-- **Rate-limit counters:** Stored in D1 (`sw:tg:<userId>`, `sw:api:<keyHash>`, `sw:app:<userId>`) on Workers and via `cache.incr()` on `tgcloud` — zero per-request KV writes.
+- **Rate-limit counters:** Stored in D1 (`sw:tg:<userId>`, `sw:api:<keyHash>`, `sw:mcp:<keyHash>`, `sw:app:<userId>`) on Workers and via `cache.incr()` on `tgcloud` — zero per-request KV writes.
 
 ---
 
@@ -214,7 +226,7 @@ Raw `SKILL.md` and MCP file contents are discarded immediately after scanning an
 
 ## Proof Video
 
-- Proof video (3–5 min, unlisted): _to be added before final PR submission_.
+- Proof video (4:55): https://youtu.be/et8lFR-vZc4
 - **Telegram Serverless (`tgcloud`) access status:** The `bots/skillwall/tgcloud/` implementation, Mini App, and unit tests are complete and pass `npm run validate` and `node --test bots/skillwall/tgcloud/tests/*.test.mjs`. Because the author's Telegram account is on the `@BotFather` **Serverless beta waitlist** (`You're on the waitlist`), live testing uses the repository's official waitlist runner (`npm run dev:tgcloud -- skillwall` with a dedicated test bot and git-ignored `.dev.vars.local`) as documented in [knowledge/06-tgcloud.md](../../knowledge/06-tgcloud.md#bekleme-listesindeyken-yerel-telegram-testi). The proof video demonstrates an allowed `/inspect` flow and a refused flow (`BLOCK` + unauthorized `/policy` under `LOCAL_ADMIN=0`) on the local Telegram runner alongside the BotFather waitlist screenshot (personal info hidden), while Mini App endpoints are verified by unit tests.
 
 ---
@@ -288,7 +300,7 @@ node --test bots/skillwall/tgcloud/tests/*.test.mjs
 - **Homoglyph coverage:** a fixed map of Cyrillic and Greek look-alikes (not the full Unicode confusables table); look-alikes from other scripts (e.g. Armenian, fullwidth forms) are not folded.
 - **Payload & file limits:** Max `64 KB` UTF-8 per inspection; Telegram document uploads accept `.md`, `.markdown`, `.txt`, and `.json`.
 - **Platform quotas:** No per-request KV writes (all counters in D1 / `cache.incr()`), `< 10 ms` CPU static scan, `tgcloud` has no secrets or Workers AI and exposes Mini App endpoints only to `ctx.initData.user`, and scheduled tasks run in UTC (`03:15` cleanup, `06:00` summary).
-- **Engine bindings:** `wrangler.jsonc` keeps the `CACHE` (KV) and `TASKS` (Queue) bindings because `@workers-lab/engine` declares them as required (`Env`: KV for its small caches, Queue for `ctx.enqueue`). SkillWall's own code uses neither of them.
+- **Engine bindings:** `wrangler.jsonc` keeps the `CACHE` (KV) and `TASKS` (Queue) bindings because `@workers-lab/engine` declares them as required (`Env`: KV for its small caches, Queue for `ctx.enqueue`). SkillWall's own code never calls KV; the Queue is used only by the engine, which runs SkillWall's 30-day `cleanup()` from its 03:00 UTC cron through `TASKS`.
 
 ---
 
