@@ -1,0 +1,22 @@
+{
+  "id": "WRK-02",
+  "slug": "fw-patch-triage",
+  "name": "FW Patch Triage",
+  "course": "BGT207",
+  "author": {
+    "name": "Tuğba Soğanlı",
+    "github": "niltuvba-dotcom"
+  },
+  "summary": "Vendor firewall CVE and patch triage hub: actively exploited firewall vulnerabilities from CISA KEV, scored by NVD, matched against each team's appliance inventory in D1, alerted through Queues above a CVSS threshold, and triaged with ack / patched / not-affected buttons under CISA due dates.",
+  "platforms": ["workers", "tgcloud"],
+  "features": ["cron", "kv", "d1", "queues", "callbacks", "endpoints", "miniapp", "schedule"],
+  "commands": ["fwcves", "vendors", "addasset", "assets", "delasset", "findings", "threshold", "patchstats", "refresh"],
+  "dataStored": [
+    "fwp_assets table (id, chat_id, vendor, product, version, label, created_by, created_at) — deleted for a private chat by /forget, created_by cleared elsewhere",
+    "fwp_findings table (id, chat_id, asset_id, cve_id, status, alerted, updated_by, updated_at) — patched / n.a. rows deleted after 180 days, updated_by cleared by /forget",
+    "fwp_settings table (chat_id, min_cvss, updated_at) — deleted by /forget",
+    "fwp_events audit table (chat_id, actor, action, target, at) — 180-day retention, actor cleared by /forget",
+    "fwp_advisories table (public CISA KEV + NVD data, no personal data)",
+    "CACHE KV key fwp:latest (advisory snapshot, 3-day TTL, at most 2 writes a day)"
+  ]
+}
