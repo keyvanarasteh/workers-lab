@@ -31,7 +31,7 @@
     "check": "npm run typecheck && npm test && npm run validate && npm run scan-secrets"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261209.1",
+    "@cloudflare/workers-types": "^5.20261214.1",
     "@tgcloud/cli": "0.3.0",
     "croner": "^9.1.0",
     "esbuild": "^0.28.2",
